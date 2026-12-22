@@ -34,14 +34,14 @@ import (
 
 func main() {
     // Discover an agent by domain
-    record, ttl, err := aid.Discover("supabase.agentcommunity.org", 5*time.Second)
+    record, ttl, err := aid.Discover("simple.agentcommunity.org", 5*time.Second)
     if err != nil {
         log.Fatalf("Discovery failed: %v", err)
     }
 
     fmt.Printf("Protocol: %s\n", record.Proto)    // "mcp"
-    fmt.Printf("URI: %s\n", record.URI)           // "https://api.supabase.com/mcp"
-    fmt.Printf("Description: %s\n", record.Desc)  // "Supabase MCP"
+    fmt.Printf("URI: %s\n", record.URI)           // "https://api.example.com/mcp"
+    fmt.Printf("Description: %s\n", record.Desc)  // "Basic MCP Example"
     fmt.Printf("TTL: %d seconds\n", ttl)
 }
 ```

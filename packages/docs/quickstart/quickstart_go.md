@@ -31,7 +31,7 @@ import (
 )
 
 func main() {
-    rec, ttl, err := aid.Discover("supabase.agentcommunity.org", 5*time.Second)
+    rec, ttl, err := aid.Discover("simple.agentcommunity.org", 5*time.Second)
     if err != nil { log.Fatal(err) }
     fmt.Println(rec.Proto, rec.URI, rec.Desc, ttl)
 }

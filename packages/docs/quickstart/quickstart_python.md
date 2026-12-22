@@ -18,7 +18,7 @@ pip install aid-discovery
 from aid_py import discover, AidError
 
 try:
-    record, ttl = discover("supabase.agentcommunity.org")
+    record, ttl = discover("simple.agentcommunity.org")
     print(record["proto"], record["uri"], record.get("desc"), ttl)
 except AidError as e:
     print(e.code, e)

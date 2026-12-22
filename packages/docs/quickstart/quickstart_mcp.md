@@ -82,7 +82,7 @@ async function connectToMcpServer(domain: string) {
 }
 
 // Use a domain that has published an AID record for its MCP server
-connectToMcpServer('supabase.agentcommunity.org');
+connectToMcpServer('simple.agentcommunity.org');
 ```
 
 **Why AID here?** It turns a domain into the exact MCP endpoint, so clients can connect without hardcoding URLs.

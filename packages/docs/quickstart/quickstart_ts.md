@@ -21,7 +21,7 @@ import { discover, AidError } from '@agentcommunity/aid';
 
 async function main() {
   try {
-    const { record, ttl, queryName } = await discover('supabase.agentcommunity.org');
+    const { record, ttl, queryName } = await discover('simple.agentcommunity.org');
     console.log('proto:', record.proto); // mcp | openapi | a2a | local
     console.log('uri:', record.uri); // https://...
     console.log('desc:', record.desc); // optional

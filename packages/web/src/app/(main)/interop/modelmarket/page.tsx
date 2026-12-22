@@ -37,6 +37,30 @@ export default function ModelMarketInteropPage() {
           </Link>
         </div>
         <ModelMarketChecks />
+        <section aria-labelledby="run-locally" className="mt-10 space-y-3">
+          <h2
+            id="run-locally"
+            className="font-mono text-xs uppercase tracking-[0.2em] text-muted-foreground"
+          >
+            Run locally
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            From a checkout with dependencies installed. The command prints the report as JSON and
+            exits with status 1 if a check fails. The stale endpoint and digest cases use local
+            fixtures in the{' '}
+            <Link
+              href="https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2127-mcp-server-cards.md"
+              className="underline underline-offset-4 hover:text-foreground"
+            >
+              SEP-2127 server card format
+            </Link>
+            .
+          </p>
+          <pre className="overflow-auto rounded-lg border border-border bg-muted p-3 text-xs">
+            {`pnpm -C packages/aid build
+pnpm --silent -C packages/web interop:modelmarket`}
+          </pre>
+        </section>
       </div>
     </div>
   );
