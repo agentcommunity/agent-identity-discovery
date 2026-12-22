@@ -66,6 +66,7 @@ flowchart LR
 
 - [**Specification**](specification.md) – _The exact format, algorithms, and security rules._
 - [**Core Concepts**](Understand/concepts.md) – _How DNS discovery, protocols, and identity fit together._
+- [**After Discovery**](Understand/after_discovery.md) – _Where AID stops and user approval begins._
 - [**Identity & PKA**](Reference/identity_pka.md) – _What endpoint proof adds and where its boundary is._
 - [**PKA Endpoint Proof**](Reference/pka.md) – _The exact HTTP signature profile for implementers._
 - [**Rationale**](Understand/rationale.md) – _The design philosophy behind AID._
