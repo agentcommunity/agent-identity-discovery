@@ -68,6 +68,11 @@
       "sha256": "5570c6c617451ab085178e980ab8b663250319fc504ffa20ace0a34e20b518ec"
     },
     {
+      "path": "Understand/after_discovery.md",
+      "bytes": 4635,
+      "sha256": "5d7d2a163fa77916355239037a408ba305b7810f247c330ded1f3103f21a9009"
+    },
+    {
       "path": "Understand/comparison.md",
       "bytes": 6958,
       "sha256": "c2984812093b0ef6bb633fb2a29bb0b611544a61cebb2ff4158472f5ef61582b"
@@ -89,8 +94,8 @@
     },
     {
       "path": "index.md",
-      "bytes": 4980,
-      "sha256": "1714583a031c12b85c2797eef08a95029947e746c269bbfd98a5965f01a6e38b"
+      "bytes": 5108,
+      "sha256": "1100e3af6a23f133f243b396e8fbe03c84130fc1eb9558c77ff48e4f7cc1dd5e"
     },
     {
       "path": "quickstart/index.md",
@@ -158,5 +163,5 @@
       "sha256": "b408f211315546130b69cd3939ccbc2f4697a356acaea25864dab21041691cc1"
     }
   ],
-  "aggregateSha256": "4468b4884adf7a26a2f5ba48bb54fc6219764c2e8ef84b4329a40fac2bd6e09b"
+  "aggregateSha256": "eca4cbcbf2eccc0ca63e82b98203464c92e88724b95633f535cc520ffa132eb9"
 }
