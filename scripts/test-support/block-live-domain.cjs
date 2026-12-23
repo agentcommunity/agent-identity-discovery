@@ -8,9 +8,31 @@ const http = require('node:http');
 const https = require('node:https');
 const net = require('node:net');
 
-const blockedText = /agentcommunity\.org/i;
+const blockedDomain = 'agentcommunity.org';
+
+// The domain itself and its subdomains, never a look-alike such as notagentcommunity.org or
+// agentcommunity.org.example.com.
+function isBlockedHost(host) {
+  const name = String(host ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.$/, '');
+  return name === blockedDomain || name.endsWith(`.${blockedDomain}`);
+}
+
+function hostOfUrl(text) {
+  try {
+    return new URL(String(text)).hostname;
+  } catch {
+    return '';
+  }
+}
+
 // DNS wire form: length-prefixed labels, so "agentcommunity.org" is 0x0e "agentcommunity" 0x03 "org".
-const blockedWire = /\x0eagentcommunity\x03org/i;
+// The length byte before the label stops "notagentcommunity.org" matching, and the name must end
+// there (root label or a compression pointer), so "agentcommunity.org.example.com" does not match.
+const blockedWire = /\x0eagentcommunity\x03org(?:\x00|[\xc0-\xff]|$)/i;
 
 function log(kind, target) {
   fs.appendFileSync(process.env.BLOCK_LOG, `${kind} ${String(target).slice(0, 200)}\n`);
@@ -27,7 +49,7 @@ function wrapNameMethods(holder, label, promiseForm) {
     const original = holder[name];
     if (typeof original !== 'function') continue;
     holder[name] = function (host, ...rest) {
-      if (!blockedText.test(String(host))) return original.call(this, host, ...rest);
+      if (!isBlockedHost(host)) return original.call(this, host, ...rest);
       const error = refuse(`${label}.${name}`, host);
       if (promiseForm) return Promise.reject(error);
       const callback = rest[rest.length - 1];
@@ -46,8 +68,8 @@ const send = dgram.Socket.prototype.send;
 dgram.Socket.prototype.send = function (message, ...rest) {
   const chunks = Array.isArray(message) ? message : [message];
   const text = chunks.map((chunk) => (typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('latin1'))).join('');
-  if (blockedWire.test(text) || blockedText.test(text)) {
-    throw refuse('dgram.send', 'agentcommunity.org');
+  if (blockedWire.test(text)) {
+    throw refuse('dgram.send', blockedDomain);
   }
   return send.call(this, message, ...rest);
 };
@@ -56,7 +78,7 @@ const connect = net.Socket.prototype.connect;
 net.Socket.prototype.connect = function (...args) {
   // net.connect() hands over normalized arguments: [options, callback].
   const options = Array.isArray(args[0]) ? args[0][0] : args[0];
-  if (options && typeof options === 'object' && blockedText.test(String(options.host))) {
+  if (options && typeof options === 'object' && isBlockedHost(options.host)) {
     throw refuse('net.connect', options.host);
   }
   return connect.apply(this, args);
@@ -75,8 +97,11 @@ for (const [label, module] of [['http', http], ['https', https]]) {
     module[name] = function (input, ...rest) {
       const isText = typeof input === 'string' || input instanceof URL;
       const path = isText ? String(input) : (input?.path ?? '');
-      const target = isText ? path : `${input?.hostname ?? input?.host ?? ''}${path}`;
-      if (blockedText.test(target) || blockedWire.test(packetInPath(path))) {
+      const host = isText ? hostOfUrl(path) : (input?.hostname ?? input?.host ?? '');
+      const target = isText ? path : `${host}${path}`;
+      // request(url, options, callback): the options may name the host instead.
+      const override = isText && rest[0] && typeof rest[0] === 'object' ? (rest[0].hostname ?? rest[0].host) : undefined;
+      if (isBlockedHost(host) || isBlockedHost(override) || blockedWire.test(packetInPath(path))) {
         throw refuse(`${label}.${name}`, target);
       }
       return original.call(this, input, ...rest);
@@ -88,7 +113,7 @@ for (const method of ['write', 'end']) {
   const original = http.ClientRequest.prototype[method];
   http.ClientRequest.prototype[method] = function (chunk, ...rest) {
     if (chunk && typeof chunk !== 'function' && blockedWire.test(Buffer.from(chunk).toString('latin1'))) {
-      const error = refuse(`http.ClientRequest.${method}`, 'dns-packet for agentcommunity.org');
+      const error = refuse(`http.ClientRequest.${method}`, `dns-packet for ${blockedDomain}`);
       this.destroy(error);
       return false;
     }
@@ -99,6 +124,6 @@ for (const method of ['write', 'end']) {
 const realFetch = globalThis.fetch;
 globalThis.fetch = function (input, ...rest) {
   const url = typeof input === 'string' ? input : (input?.url ?? String(input));
-  if (blockedText.test(url)) return Promise.reject(refuse('fetch', url));
+  if (isBlockedHost(hostOfUrl(url))) return Promise.reject(refuse('fetch', url));
   return realFetch.call(this, input, ...rest);
 };
