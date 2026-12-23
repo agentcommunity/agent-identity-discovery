@@ -24,6 +24,6 @@
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@agentcommunity/aid-doctor": "workspace:*",
-    "tsx": "^4.20.3"
+    "tsx": "^4.23.16"
   }
 }
