@@ -556,15 +556,15 @@ AID does not become Web Bot Auth. WBA signs automated client requests to origins
 
 Operators may reuse key material across AID and WBA if their threat model allows it, but AID does not recommend reuse. Reuse shares blast radius between endpoint proof and request-signing.
 
-### **D.2. auth.md And OAuth**
+### **D.2. OAuth**
 
-AID can support [auth.md](https://github.com/workos/auth.md) without adding auth.md-specific fields to core:
+AID can point clients to an endpoint protected by OAuth. The OAuth flow itself stays outside core:
 
 1. AID resolves a domain to `u` and `p`.
 2. If `k` is present, PKA verifies the endpoint.
-3. The client follows the endpoint/protocol/OAuth layer, including RFC 9728 Protected Resource Metadata, RFC 8414 Authorization Server Metadata, and auth.md `agent_auth` flows where present.
+3. The client follows the endpoint/protocol/OAuth layer, including RFC 9728 Protected Resource Metadata and RFC 8414 Authorization Server Metadata where present.
 
-AID does not specify ID-JAG `aud`, provider trust lists, registration payloads, scopes, credential types, revocation, or auth.md metadata registries.
+AID does not specify ID-JAG `aud`, provider trust lists, registration payloads, scopes, credential types, revocation, or metadata registries.
 
 ### **D.3. SPIFFE And WIMSE**
 

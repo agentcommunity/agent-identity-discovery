@@ -154,8 +154,8 @@
     },
     {
       "path": "specification.md",
-      "bytes": 37873,
-      "sha256": "ac01e82dd4169f6f3eb4021e2e1b1868742e5019aaf10b778b7c9d45f4bdca89"
+      "bytes": 37814,
+      "sha256": "ecf756ac7a028edae5d3da8b44a9e1b13b22ce651172045310d92edf7e81a36b"
     },
     {
       "path": "specification_v2_explained.md",
@@ -163,5 +163,5 @@
       "sha256": "b408f211315546130b69cd3939ccbc2f4697a356acaea25864dab21041691cc1"
     }
   ],
-  "aggregateSha256": "2d895ab548ca9e768c9a9744d42d0c6db744d52b141cb201ce9f6fa5f7b2a015"
+  "aggregateSha256": "a2efd7f7d9d42a25d9b328a850bcacfb2e2799cf80d89872a2941da08cd786a7"
 }
