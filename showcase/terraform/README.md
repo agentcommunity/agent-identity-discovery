@@ -42,7 +42,8 @@ The previous strategy (`allow_overwrite = true` on the cloudflare_record resourc
 **Operational caveats:**
 
 - Cloudflare record IDs rotate on every push. Don't reference them externally.
-- There is a sub-second window during each apply when records are being recreated. Resolvers cache through it via the 360s TTL.
+- Between the purge and the end of the apply, every `_agent.*` record is missing, including the apex `_agent.agentcommunity.org`. The workflow runs `terraform plan` after the purge and applies with `-parallelism=2`, so this window lasts from tens of seconds up to a few minutes, not sub-second. Resolvers with a cached answer ride through it only for the 360s TTL.
+- If the apply fails after the purge succeeded, the records stay missing, apex included, until the workflow runs again. Re-run it promptly with `gh workflow run "Showcase DNS" --ref main`.
 - Workflow runs only when files under `showcase/terraform/**` change. Editing `protocol/examples.yml` alone is not enough — `pnpm gen` must commit the regenerated `examples.tf`.
 
 ## Files
