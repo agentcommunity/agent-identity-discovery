@@ -60,6 +60,7 @@ export function findOpenIssue(issues, label) {
       (issue) =>
         typeof issue?.body === 'string' &&
         issue.body.includes(tag) &&
+        issue?.author?.is_bot === true &&
         BOT_LOGINS.has(issue?.author?.login),
     )
     .sort((a, b) => a.number - b.number);

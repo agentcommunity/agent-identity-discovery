@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildReport,
+  expectedSources,
   clean,
   isGating,
   newAdvisories,
@@ -187,4 +188,56 @@ test('buildReport: ok with no gating advisories, not ok with invalid exceptions'
   const bad = buildReport({ results: [] }, ['osv-scanner.toml:3: nope']);
   assert.equal(bad.ok, false);
   assert.match(bad.body, /nope/);
+});
+
+test('touchesDependencies: every file the scanner reads, one table', () => {
+  for (const path of [
+    'package-lock.json', 'yarn.lock', 'bun.lock', 'poetry.lock', 'uv.lock', 'pdm.lock', 'Pipfile.lock',
+    'requirements.txt', 'a/dev-requirements.txt', 'a/requirements-dev.txt', 'pom.xml',
+    'packages.lock.json', 'pnpm-workspace.yaml', 'composer.lock', 'Gemfile.lock', 'x/app.deps.json',
+  ]) {
+    assert.equal(touchesDependencies([path]), true, path);
+  }
+  assert.equal(touchesDependencies(['docs/requirements.md', 'notes.txt']), false);
+});
+
+test('expectedSources uses the same table and leaves out files the scanner does not read', () => {
+  assert.deepEqual(
+    expectedSources([
+      'pnpm-lock.yaml', 'packages/aid-go/go.mod', 'packages/aid-go/go.sum', 'package.json',
+      'packages/aid-py/requirements-dev.txt', 'README.md',
+    ]),
+    ['pnpm-lock.yaml', 'packages/aid-go/go.mod', 'packages/aid-py/requirements-dev.txt'],
+  );
+});
+
+test('newAdvisories keeps the most severe copy of a duplicated advisory, in either order', () => {
+  const mild = { ids: ['GHSA-x'], aliases: ['CVE-1'], max_severity: '5.0' };
+  const bad = { ids: ['GHSA-y'], aliases: ['CVE-1'], max_severity: '9.0' };
+  for (const order of [[mild, bad], [bad, mild]]) {
+    const head = scan(...order.map((group, i) => pkg('npm', 'x', `1.0.${i}`, group)));
+    const found = newAdvisories(scan(), head);
+    assert.equal(found.length, 1);
+    assert.equal(isGating(found[0].group), true);
+  }
+  const unscored = { ids: ['GHSA-z'], aliases: ['CVE-1'], max_severity: '' };
+  const found = newAdvisories(scan(), scan(pkg('npm', 'x', '1', mild), pkg('npm', 'x', '2', unscored)));
+  assert.equal(isGating(found[0].group), true);
+});
+
+test('buildReport keeps the most severe copy of a duplicated advisory, in either order', () => {
+  const mild = { ids: ['GHSA-x'], aliases: ['CVE-1'], max_severity: '5.0' };
+  const bad = { ids: ['GHSA-y'], aliases: ['CVE-1'], max_severity: '9.0' };
+  for (const order of [[mild, bad], [bad, mild]]) {
+    const report = buildReport(scan(...order.map((group, i) => pkg('npm', 'x', `1.0.${i}`, group))));
+    assert.equal(report.ok, false);
+    assert.match(report.body, /CVSS 9\.0/);
+    assert.match(report.body, /1\.0\.0, 1\.0\.1/);
+  }
+});
+
+test('clean neutralises GitHub Actions workflow commands', () => {
+  assert.ok(!clean('::error::boom').includes('::'));
+  assert.ok(!clean('##[group]x').includes('##['));
+  assert.ok(!clean('::add-mask::x').startsWith('::'));
 });

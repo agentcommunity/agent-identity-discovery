@@ -26,10 +26,13 @@ test('findOpenIssue needs the marker and the bot as author', () => {
   const tagged = `${marker('live-check')}\nbody`;
   const issues = [
     { number: 1, body: tagged, author: { login: 'someone' } },
-    { number: 2, body: 'no marker', author: { login: 'github-actions[bot]' } },
-    { number: 4, body: `${marker('other')}\nbody`, author: { login: 'github-actions[bot]' } },
-    { number: 5, body: tagged, author: { login: 'github-actions[bot]' } },
-    { number: 3, body: tagged, author: { login: 'app/github-actions' } },
+    { number: 2, body: 'no marker', author: { login: 'github-actions[bot]', is_bot: true } },
+    { number: 4, body: `${marker('other')}\nbody`, author: { login: 'github-actions[bot]', is_bot: true } },
+    { number: 5, body: tagged, author: { login: 'github-actions[bot]', is_bot: true } },
+    { number: 3, body: tagged, author: { login: 'app/github-actions', is_bot: true } },
+    // A human whose login is the bot's login is not the bot.
+    { number: 0, body: tagged, author: { login: 'github-actions[bot]', is_bot: false } },
+    { number: -1, body: tagged, author: { login: 'github-actions[bot]' } },
   ];
   assert.equal(findOpenIssue(issues, 'live-check').number, 3);
   assert.equal(findOpenIssue(issues.slice(0, 2), 'live-check'), null);
@@ -82,7 +85,7 @@ async function report(issues, payload, label = 'live-check') {
 const botIssue = {
   number: 7,
   body: `${marker('live-check')}\nold`,
-  author: { login: 'github-actions[bot]' },
+  author: { login: 'github-actions[bot]', is_bot: true },
 };
 
 test('failing report with no open issue creates one, with marker, label and body from a file', async () => {
@@ -120,7 +123,7 @@ test('passing report with nothing open does nothing but look', async () => {
 });
 
 test('an issue by someone else with the marker is ignored', async () => {
-  const spoof = { ...botIssue, author: { login: 'mallory' } };
+  const spoof = { ...botIssue, author: { login: 'mallory', is_bot: false } };
   const calls = await report([spoof], failing);
   assert.ok(calls.some((call) => call.args[1] === 'create'));
   assert.ok(!calls.some((call) => call.args[1] === 'edit'));

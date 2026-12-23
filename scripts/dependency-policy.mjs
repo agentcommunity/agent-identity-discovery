@@ -8,9 +8,9 @@
 // builds a shell string: child processes get argument arrays only, and anything
 // printed or written to a report is sanitised first.
 import { execFile } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
@@ -22,7 +22,6 @@ export const REPORT_TITLE = 'Dependency advisories need attention';
 export const SCAN_FAILED_MESSAGE = 'Dependency scan could not run';
 
 const repoRoot = resolve(import.meta.dirname, '..');
-const configPath = join(repoRoot, 'osv-scanner.toml');
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // ---------------------------------------------------------------------------
@@ -71,50 +70,94 @@ function sharesKey(a, b) {
   return false;
 }
 
+/** Higher is worse. No score, or one we cannot read, ranks above everything (it gates). */
+function severityRank(group) {
+  const raw = group?.max_severity;
+  const text = typeof raw === 'number' ? String(raw) : typeof raw === 'string' ? raw.trim() : '';
+  const score = Number(text);
+  return text === '' || !Number.isFinite(score) ? Number.POSITIVE_INFINITY : score;
+}
+
+function sameAdvisory(a, b) {
+  return a.ecosystem === b.ecosystem && a.name === b.name && sharesKey(a.keys, b.keys);
+}
+
+/** Folds `other` into `target`, keeping the worse severity so a mild copy cannot hide a bad one. */
+function fold(target, other) {
+  const worse = severityRank(other.group) > severityRank(target.group);
+  for (const key of other.keys) target.keys.add(key);
+  if (worse) {
+    target.group = other.group;
+    target.ids = other.ids;
+    target.aliases = other.aliases;
+    target.version = other.version;
+    target.source = other.source;
+  }
+  if (target.versions && !target.versions.includes(other.version)) target.versions.push(other.version);
+}
+
 /**
  * Advisories in the head scan that the base scan did not already have for the
  * same ecosystem and package. Identity is ecosystem + package + any shared id or
  * alias, so a version bump that keeps an old advisory is not new, and the same
- * advisory reaching a second package is.
+ * advisory reaching a second package is. When one advisory appears more than once
+ * the most severe copy is kept.
  */
 export function newAdvisories(baseScan, headScan) {
   const base = flattenScan(baseScan);
   const found = [];
   for (const advisory of flattenScan(headScan)) {
-    const known = (other) =>
-      other.ecosystem === advisory.ecosystem &&
-      other.name === advisory.name &&
-      sharesKey(other.keys, advisory.keys);
-    if (base.some(known) || found.some(known)) continue;
-    found.push(advisory);
+    if (base.some((other) => sameAdvisory(other, advisory))) continue;
+    const same = found.find((other) => sameAdvisory(other, advisory));
+    if (same) fold(same, advisory);
+    else found.push({ ...advisory, keys: new Set(advisory.keys) });
   }
   return found;
 }
 
-const DEPENDENCY_FILES = new Set([
-  'package.json',
-  'pnpm-lock.yaml',
-  'go.mod',
-  'go.sum',
-  'Cargo.toml',
-  'Cargo.lock',
-  'pyproject.toml',
-  'uv.lock',
-  'build.gradle',
-  'build.gradle.kts',
-  'gradle.lockfile',
-  'Directory.Packages.props',
-  'packages.lock.json',
-  'osv-scanner.toml',
-]);
+// One table drives both "did this change touch a dependency file" and "which tracked
+// files must the scanner have read". `scanned` marks the files OSV-Scanner 2.8.1 reads
+// as lockfiles or manifests; the others change what it reports without being read.
+const exact = (...names) => (name) => names.includes(name);
+export const DEPENDENCY_FILES = [
+  {
+    scanned: true,
+    matches: exact(
+      'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'go.mod', 'Cargo.lock',
+      'gradle.lockfile', 'buildscript-gradle.lockfile', 'pom.xml', 'packages.lock.json',
+      'packages.config', 'poetry.lock', 'uv.lock', 'pdm.lock', 'Pipfile.lock', 'pylock.toml',
+      'composer.lock', 'Gemfile.lock', 'gems.locked', 'mix.lock', 'pubspec.lock', 'renv.lock',
+      'conan.lock', 'cabal.project.freeze', 'stack.yaml.lock',
+    ),
+  },
+  // OSV-Scanner reads any text file named like requirements*.txt, *requirements*.txt.
+  { scanned: true, matches: (name) => /^[^/]*requirements[^/]*\.txt$/.test(name) },
+  {
+    scanned: false,
+    matches: exact(
+      'package.json', 'pnpm-workspace.yaml', 'bun.lockb', 'deno.lock', 'go.sum', 'Cargo.toml',
+      'pyproject.toml', 'Pipfile', 'build.gradle', 'build.gradle.kts', 'settings.gradle',
+      'settings.gradle.kts', 'libs.versions.toml', 'verification-metadata.xml',
+      'Directory.Packages.props', 'package_config.json', 'osv-scanner.toml',
+      'osv-scanner-custom.json',
+    ),
+  },
+  { scanned: false, matches: (name) => name.endsWith('.csproj') || name.endsWith('.deps.json') },
+];
 
 /** True when any changed path can change what the dependency scan reports. */
 export function touchesDependencies(paths) {
   return paths.some((path) => {
     const name = basename(String(path));
-    return (
-      DEPENDENCY_FILES.has(name) || name.endsWith('.csproj') || /^requirements.*\.txt$/.test(name)
-    );
+    return DEPENDENCY_FILES.some((entry) => entry.matches(name));
+  });
+}
+
+/** Tracked files the scanner is expected to have read. */
+export function expectedSources(paths) {
+  return paths.filter((path) => {
+    const name = basename(String(path));
+    return DEPENDENCY_FILES.some((entry) => entry.scanned && entry.matches(name));
   });
 }
 
@@ -236,11 +279,16 @@ export function validateExceptions(toml, now = new Date()) {
 // Output hygiene
 // ---------------------------------------------------------------------------
 
-/** One printable line of at most `max` characters; no control chars, backticks, angle brackets. */
+/**
+ * One printable line of at most `max` characters: no control characters, backticks or
+ * angle brackets, and nothing that GitHub Actions would read as a workflow command.
+ */
 export function clean(value, max = 120) {
   const text = String(value ?? '')
     .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ')
     .replace(/[`<>]/g, "'")
+    .replaceAll('::', ': :')
+    .replaceAll('##[', '# #[')
     .replace(/\s+/g, ' ')
     .trim();
   return text.length > max ? `${text.slice(0, max - 3)}...` : text;
@@ -274,23 +322,74 @@ function exceptionLines(toml, baseToml) {
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
-/** Scans `dir`. Exit 0 and 1 are results; anything else is retried, then thrown. */
-export async function scan(dir, config, { attempts = 3, delayMs = 5000, binary } = {}) {
+/** A scan that ran but cannot be trusted. It is not retried: the same input fails the same way. */
+class UntrustedScan extends Error {}
+
+async function git(args, options = {}) {
+  const { stdout } = await run('git', args, { maxBuffer: 64 * 1024 * 1024, ...options });
+  return stdout;
+}
+
+function realOrSame(path) {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
+/**
+ * The scanner logs, rather than fails, when it cannot read a file, and it skips files it
+ * was not asked about. Either would leave a hole in the gate, so every tracked file it is
+ * expected to read must show up as scanned, and no extractor may have reported an error.
+ */
+async function checkCoverage(dir, scanned, stderr) {
+  const errors = String(stderr)
+    .split('\n')
+    .filter((line) => /^Error running /.test(line));
+  if (errors.length > 0) {
+    throw new UntrustedScan(
+      `the scanner could not read some files: ${errors.slice(0, 5).map((line) => clean(line, 300)).join(' | ')}`,
+    );
+  }
+  const root = realOrSame(dir);
+  const seen = new Set(scanned.map((path) => relative(root, realOrSame(path))));
+  const tracked = (await git(['ls-files', '-z'], { cwd: dir })).split('\0').filter(Boolean);
+  const missing = expectedSources(tracked).filter((path) => !seen.has(path));
+  if (missing.length > 0) {
+    throw new UntrustedScan(
+      `the scanner did not read ${missing.length} dependency file(s): ${missing.slice(0, 10).map((path) => clean(path, 150)).join(', ')}`,
+    );
+  }
+}
+
+/**
+ * Scans `dir`, a clean checkout. Exit 0 and 1 are results; anything else is retried, then
+ * thrown. Gitignored files are scanned too, so a .gitignore line cannot hide a lockfile.
+ */
+export async function scan(
+  dir,
+  config,
+  { attempts = 3, delayMs = 5000, scanner: binary, tmpRoot = tmpdir() } = {},
+) {
   const scanner = binary ?? process.env.OSV_SCANNER ?? 'osv-scanner';
-  const work = mkdtempSync(join(tmpdir(), 'aid-osv-'));
+  const work = mkdtempSync(join(tmpRoot, 'aid-osv-'));
   const outFile = join(work, 'out.json');
   let lastError = 'unknown error';
   try {
     for (let attempt = 1; attempt <= attempts; attempt += 1) {
       try {
         let code = 0;
+        let stderr = '';
         try {
-          await run(
+          ({ stderr } = await run(
             scanner,
             [
               'scan',
               'source',
               '-r',
+              '--no-ignore',
+              '--all-packages',
               '--format',
               'json',
               '--output-file',
@@ -300,16 +399,26 @@ export async function scan(dir, config, { attempts = 3, delayMs = 5000, binary }
               dir,
             ],
             { maxBuffer: 64 * 1024 * 1024, timeout: 10 * 60 * 1000 },
-          );
+          ));
         } catch (error) {
           if (typeof error?.code !== 'number') throw error;
           code = error.code;
-          if (code !== 1) throw new Error(`osv-scanner exited with ${code}: ${clean(error.stderr, 300)}`);
+          stderr = error.stderr ?? '';
+          if (code !== 1) throw new Error(`osv-scanner exited with ${code}: ${clean(stderr, 300)}`);
         }
         if (!existsSync(outFile)) throw new Error(`osv-scanner (exit ${code}) wrote no result`);
-        return JSON.parse(readFileSync(outFile, 'utf8'));
+        const result = JSON.parse(readFileSync(outFile, 'utf8'));
+        const scanned = [
+          ...flattenScan(result).map((item) => item.source),
+          ...[...String(stderr).matchAll(/^Scanned (.+) file and found \d+ packages?$/gm)].map(
+            (match) => match[1],
+          ),
+        ];
+        await checkCoverage(dir, scanned, stderr);
+        return result;
       } catch (error) {
-        lastError = clean(error?.message ?? error, 400);
+        lastError = clean(error?.message ?? error, 600);
+        if (error instanceof UntrustedScan) throw new Error(`${SCAN_FAILED_MESSAGE}: ${lastError}`);
         console.error(`Scan attempt ${attempt}/${attempts} failed: ${lastError}`);
         rmSync(outFile, { force: true });
         if (attempt < attempts) await sleep(delayMs);
@@ -321,11 +430,6 @@ export async function scan(dir, config, { attempts = 3, delayMs = 5000, binary }
   throw new Error(`${SCAN_FAILED_MESSAGE}: ${lastError}`);
 }
 
-async function git(args, options = {}) {
-  const { stdout } = await run('git', args, { maxBuffer: 64 * 1024 * 1024, ...options });
-  return stdout;
-}
-
 function checkRef(ref) {
   if (!/^[0-9A-Za-z][0-9A-Za-z._/-]*$/.test(ref ?? '') || ref.includes('..')) {
     throw new Error('--base must be a commit SHA or branch name');
@@ -333,16 +437,54 @@ function checkRef(ref) {
   return ref;
 }
 
+async function showFile(repoDir, rev) {
+  try {
+    return await git(['show', `${rev}:osv-scanner.toml`], { cwd: repoDir });
+  } catch {
+    return undefined;
+  }
+}
+
+/** Checks out `rev` into `<root>/<name>` and returns a function that removes it again. */
+async function checkout(repoDir, root, name, rev) {
+  const dir = join(root, name);
+  await git(['worktree', 'add', '--detach', dir, rev], { cwd: repoDir });
+  return dir;
+}
+
+async function removeWorktrees(repoDir, root, dirs) {
+  for (const dir of dirs) {
+    try {
+      await git(['worktree', 'remove', '--force', dir], { cwd: repoDir });
+    } catch {
+      // The directory is removed below either way.
+    }
+  }
+  rmSync(root, { recursive: true, force: true });
+  try {
+    await git(['worktree', 'prune'], { cwd: repoDir });
+  } catch {
+    // Best effort.
+  }
+}
+
 // ---------------------------------------------------------------------------
 // diff
 // ---------------------------------------------------------------------------
 
-export async function runDiff(base, { log = console.log, delayMs } = {}) {
+export async function runDiff(
+  base,
+  { repoDir = repoRoot, log = console.log, delayMs, scanner, tmpRoot = tmpdir() } = {},
+) {
   checkRef(base);
-  await git(['rev-parse', '--verify', '--quiet', `${base}^{commit}`], { cwd: repoRoot });
-  const changed = (
-    await git(['diff', '--name-only', '-z', base, 'HEAD', '--'], { cwd: repoRoot })
-  )
+  let mergeBase;
+  try {
+    mergeBase = (await git(['merge-base', base, 'HEAD'], { cwd: repoDir })).trim();
+  } catch {
+    throw new Error(`${SCAN_FAILED_MESSAGE}: no merge base with ${clean(base, 80)}; fetch the full history`);
+  }
+  // Only what this branch changed since it left the base counts, not what landed on the base since.
+  const changed = (await git(['diff', '--name-only', '-z', mergeBase, 'HEAD', '--'], { cwd: repoDir }))
     .split('\0')
     .filter(Boolean);
   if (!touchesDependencies(changed)) {
@@ -350,13 +492,9 @@ export async function runDiff(base, { log = console.log, delayMs } = {}) {
     return 0;
   }
 
-  const toml = existsSync(configPath) ? readFileSync(configPath, 'utf8') : '';
-  let baseToml;
-  try {
-    baseToml = await git(['show', `${base}:osv-scanner.toml`], { cwd: repoRoot });
-  } catch {
-    baseToml = undefined;
-  }
+  // Exceptions come from the committed head file; the same text is what the scanner reads.
+  const toml = (await showFile(repoDir, 'HEAD')) ?? '';
+  const baseToml = await showFile(repoDir, mergeBase);
   const exceptions = exceptionLines(toml, baseToml);
   log(`Exceptions in osv-scanner.toml: ${exceptions.length === 0 ? 'none' : exceptions.length}`);
   for (const line of exceptions) log(line);
@@ -367,15 +505,20 @@ export async function runDiff(base, { log = console.log, delayMs } = {}) {
     return 1;
   }
 
-  const temp = mkdtempSync(join(tmpdir(), 'aid-dep-base-'));
-  const baseDir = join(temp, 'base');
-  let added = false;
+  const root = mkdtempSync(join(tmpRoot, 'aid-dep-'));
+  const dirs = [];
   try {
-    await git(['worktree', 'add', '--detach', baseDir, base], { cwd: repoRoot });
-    added = true;
-    const options = delayMs === undefined ? {} : { delayMs };
-    const baseScan = await scan(baseDir, configPath, options);
-    const headScan = await scan(repoRoot, configPath, options);
+    const baseDir = await checkout(repoDir, root, 'base', mergeBase);
+    dirs.push(baseDir);
+    const headDir = await checkout(repoDir, root, 'head', 'HEAD');
+    dirs.push(headDir);
+    // One config for both scans, read from outside both trees, so a nested
+    // osv-scanner.toml cannot replace it and the base is judged by the same rules.
+    const config = join(root, 'osv-scanner.toml');
+    writeFileSync(config, toml);
+    const options = { scanner, tmpRoot, ...(delayMs === undefined ? {} : { delayMs }) };
+    const baseScan = await scan(baseDir, config, options);
+    const headScan = await scan(headDir, config, options);
     const fresh = newAdvisories(baseScan, headScan);
     const gating = fresh.filter((advisory) => isGating(advisory.group));
     log(
@@ -390,19 +533,7 @@ export async function runDiff(base, { log = console.log, delayMs } = {}) {
     log('Upgrade the dependency, or add a time-limited exception to osv-scanner.toml with a reason.');
     return 1;
   } finally {
-    if (added) {
-      try {
-        await git(['worktree', 'remove', '--force', baseDir], { cwd: repoRoot });
-      } catch {
-        // The directory is removed below either way.
-      }
-    }
-    rmSync(temp, { recursive: true, force: true });
-    try {
-      await git(['worktree', 'prune'], { cwd: repoRoot });
-    } catch {
-      // Best effort.
-    }
+    await removeWorktrees(repoDir, root, dirs);
   }
 }
 
@@ -415,17 +546,9 @@ const MAX_REPORT_LINES = 150;
 export function buildReport(headScan, problems = []) {
   const all = [];
   for (const advisory of flattenScan(headScan)) {
-    const known = all.find(
-      (other) =>
-        other.ecosystem === advisory.ecosystem &&
-        other.name === advisory.name &&
-        sharesKey(other.keys, advisory.keys),
-    );
-    if (known) {
-      if (!known.versions.includes(advisory.version)) known.versions.push(advisory.version);
-    } else {
-      all.push({ ...advisory, versions: [advisory.version] });
-    }
+    const known = all.find((other) => sameAdvisory(other, advisory));
+    if (known) fold(known, advisory);
+    else all.push({ ...advisory, keys: new Set(advisory.keys), versions: [advisory.version] });
   }
   const gating = all.filter((advisory) => isGating(advisory.group));
   const below = all.length - gating.length;
@@ -467,7 +590,9 @@ export function buildReport(headScan, problems = []) {
     }
     if (gating.length > printed) lines.push(`...and ${gating.length - printed} more.`, '');
   } else if (problems.length === 0) {
-    lines.push(`No advisories at CVSS ${GATING_THRESHOLD.toFixed(1)} or higher. ${below} below the threshold.`);
+    lines.push(
+      `No advisories at CVSS ${GATING_THRESHOLD.toFixed(1)} or higher. ${below} below the threshold.`,
+    );
   }
   return {
     ok: gating.length === 0 && problems.length === 0,
@@ -476,15 +601,27 @@ export function buildReport(headScan, problems = []) {
   };
 }
 
-export async function runFull(reportFile, { log = console.log, delayMs } = {}) {
-  const toml = existsSync(configPath) ? readFileSync(configPath, 'utf8') : '';
+export async function runFull(
+  reportFile,
+  { repoDir = repoRoot, log = console.log, delayMs, scanner, tmpRoot = tmpdir() } = {},
+) {
+  const toml = (await showFile(repoDir, 'HEAD')) ?? '';
   const problems = validateExceptions(toml, new Date());
-  const options = delayMs === undefined ? {} : { delayMs };
-  const headScan = await scan(repoRoot, configPath, options);
-  const report = buildReport(headScan, problems);
-  writeFileSync(resolve(reportFile), `${JSON.stringify(report, null, 2)}\n`);
-  log(`Full scan finished: ${report.ok ? 'no gating advisories' : 'advisories need attention'}.`);
-  return 0;
+  const root = mkdtempSync(join(tmpRoot, 'aid-dep-'));
+  const dirs = [];
+  try {
+    const headDir = await checkout(repoDir, root, 'head', 'HEAD');
+    dirs.push(headDir);
+    const config = join(root, 'osv-scanner.toml');
+    writeFileSync(config, toml);
+    const options = { scanner, tmpRoot, ...(delayMs === undefined ? {} : { delayMs }) };
+    const report = buildReport(await scan(headDir, config, options), problems);
+    writeFileSync(resolve(reportFile), `${JSON.stringify(report, null, 2)}\n`);
+    log(`Full scan finished: ${report.ok ? 'no gating advisories' : 'advisories need attention'}.`);
+    return 0;
+  } finally {
+    await removeWorktrees(repoDir, root, dirs);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -496,22 +633,22 @@ function option(args, name) {
   return index === -1 ? undefined : args[index + 1];
 }
 
-async function main(argv) {
+export async function main(argv, options = {}) {
   const [command, ...rest] = argv;
   try {
     if (command === 'diff') {
       const base = option(rest, '--base');
       if (!base) throw new Error('usage: dependency-policy.mjs diff --base <sha>');
-      return await runDiff(base);
+      return await runDiff(base, options);
     }
     if (command === 'full') {
       const file = option(rest, '--report');
       if (!file) throw new Error('usage: dependency-policy.mjs full --report <file>');
-      return await runFull(file);
+      return await runFull(file, options);
     }
     throw new Error('usage: dependency-policy.mjs diff --base <sha> | full --report <file>');
   } catch (error) {
-    console.error(clean(error?.message ?? error, 600));
+    (options.error ?? console.error)(clean(error?.message ?? error, 800));
     return 2;
   }
 }
