@@ -1,0 +1,521 @@
+#!/usr/bin/env node
+// One dependency policy for every ecosystem, backed by OSV-Scanner.
+//
+//   node scripts/dependency-policy.mjs diff --base <sha>      pull request gate
+//   node scripts/dependency-policy.mjs full --report <file>   scheduled full scan
+//
+// Advisory text, package names and exception reasons are untrusted. Nothing here
+// builds a shell string: child processes get argument arrays only, and anything
+// printed or written to a report is sanitised first.
+import { execFile } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
+
+const run = promisify(execFile);
+
+export const GATING_THRESHOLD = 7.0;
+export const MAX_EXCEPTION_DAYS = 90;
+export const REPORT_TITLE = 'Dependency advisories need attention';
+export const SCAN_FAILED_MESSAGE = 'Dependency scan could not run';
+
+const repoRoot = resolve(import.meta.dirname, '..');
+const configPath = join(repoRoot, 'osv-scanner.toml');
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// ---------------------------------------------------------------------------
+// Policy
+// ---------------------------------------------------------------------------
+
+/** Gates at CVSS 7.0 or higher, and when there is no usable score (fail closed). */
+export function isGating(group) {
+  const raw = group?.max_severity;
+  if (typeof raw === 'number') return !Number.isFinite(raw) || raw >= GATING_THRESHOLD;
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  if (text === '') return true;
+  const score = Number(text);
+  if (!Number.isFinite(score)) return true;
+  return score >= GATING_THRESHOLD;
+}
+
+/** Flattens an OSV JSON result into one record per (package version, advisory group). */
+export function flattenScan(scan) {
+  const out = [];
+  for (const result of scan?.results ?? []) {
+    const source = result?.source?.path ?? '';
+    for (const pkg of result?.packages ?? []) {
+      const info = pkg?.package ?? {};
+      for (const group of pkg?.groups ?? []) {
+        const ids = (group?.ids ?? []).map(String);
+        const aliases = (group?.aliases ?? []).map(String);
+        out.push({
+          ecosystem: String(info.ecosystem ?? ''),
+          name: String(info.name ?? ''),
+          version: String(info.version ?? ''),
+          source,
+          ids,
+          aliases,
+          keys: new Set([...ids, ...aliases]),
+          group,
+        });
+      }
+    }
+  }
+  return out;
+}
+
+function sharesKey(a, b) {
+  for (const key of a) if (b.has(key)) return true;
+  return false;
+}
+
+/**
+ * Advisories in the head scan that the base scan did not already have for the
+ * same ecosystem and package. Identity is ecosystem + package + any shared id or
+ * alias, so a version bump that keeps an old advisory is not new, and the same
+ * advisory reaching a second package is.
+ */
+export function newAdvisories(baseScan, headScan) {
+  const base = flattenScan(baseScan);
+  const found = [];
+  for (const advisory of flattenScan(headScan)) {
+    const known = (other) =>
+      other.ecosystem === advisory.ecosystem &&
+      other.name === advisory.name &&
+      sharesKey(other.keys, advisory.keys);
+    if (base.some(known) || found.some(known)) continue;
+    found.push(advisory);
+  }
+  return found;
+}
+
+const DEPENDENCY_FILES = new Set([
+  'package.json',
+  'pnpm-lock.yaml',
+  'go.mod',
+  'go.sum',
+  'Cargo.toml',
+  'Cargo.lock',
+  'pyproject.toml',
+  'uv.lock',
+  'build.gradle',
+  'build.gradle.kts',
+  'gradle.lockfile',
+  'Directory.Packages.props',
+  'packages.lock.json',
+  'osv-scanner.toml',
+]);
+
+/** True when any changed path can change what the dependency scan reports. */
+export function touchesDependencies(paths) {
+  return paths.some((path) => {
+    const name = basename(String(path));
+    return (
+      DEPENDENCY_FILES.has(name) || name.endsWith('.csproj') || /^requirements.*\.txt$/.test(name)
+    );
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Exceptions in osv-scanner.toml
+// ---------------------------------------------------------------------------
+
+const EXCEPTION_KEYS = new Set(['id', 'reason', 'ignoreUntil']);
+
+function parseValue(text) {
+  let match = text.match(/^"((?:[^"\\\n]|\\["\\])*)"\s*(?:#.*)?$/);
+  if (match) return { kind: 'string', value: match[1].replace(/\\(["\\])/g, '$1') };
+  match = text.match(/^'([^'\n]*)'\s*(?:#.*)?$/);
+  if (match) return { kind: 'string', value: match[1] };
+  match = text.match(
+    /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-]\d{2}:\d{2}))?\s*(?:#.*)?$/,
+  );
+  if (match) {
+    const [, y, mo, d, h, mi, s, zone] = match;
+    const date = zone
+      ? new Date(`${y}-${mo}-${d}T${h}:${mi}:${s}${zone}`)
+      : new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d)));
+    const stamp = date.getTime();
+    if (Number.isNaN(stamp)) return null;
+    if (!zone && (date.getUTCMonth() + 1 !== Number(mo) || date.getUTCDate() !== Number(d))) {
+      return null;
+    }
+    return { kind: 'date', value: date };
+  }
+  return null;
+}
+
+/**
+ * Strict parser for the small subset of TOML this repository uses: repeated
+ * [[IgnoredVulns]] tables with `id`, `reason` and `ignoreUntil`. Anything else
+ * is an error, so an unfamiliar construct cannot slip a weaker gate through.
+ */
+export function parseExceptions(toml) {
+  const entries = [];
+  const errors = [];
+  let current = null;
+  const lines = String(toml).split(/\r?\n/);
+  lines.forEach((raw, index) => {
+    const at = `osv-scanner.toml:${index + 1}`;
+    const line = raw.trim();
+    if (line === '' || line.startsWith('#')) return;
+    if (line.startsWith('[')) {
+      if (/^\[\[IgnoredVulns\]\]\s*(?:#.*)?$/.test(line)) {
+        current = { line: index + 1, fields: {} };
+        entries.push(current);
+      } else {
+        current = null;
+        errors.push(`${at}: unsupported table; only [[IgnoredVulns]] is allowed`);
+      }
+      return;
+    }
+    const kv = line.match(/^([A-Za-z]+)\s*=\s*(.*)$/);
+    if (!kv) {
+      errors.push(`${at}: line not understood`);
+      return;
+    }
+    if (!current) {
+      errors.push(`${at}: key outside an [[IgnoredVulns]] table`);
+      return;
+    }
+    const [, key, rest] = kv;
+    if (!EXCEPTION_KEYS.has(key)) {
+      errors.push(`${at}: unknown key "${key}"`);
+      return;
+    }
+    if (key in current.fields) {
+      errors.push(`${at}: duplicate key "${key}"`);
+      return;
+    }
+    const value = parseValue(rest.trim());
+    if (!value) {
+      errors.push(`${at}: cannot parse the value of "${key}"`);
+      return;
+    }
+    if (key === 'ignoreUntil' ? value.kind !== 'date' : value.kind !== 'string') {
+      errors.push(
+        `${at}: "${key}" must be ${key === 'ignoreUntil' ? 'a TOML date such as 2026-03-01' : 'a quoted string'}`,
+      );
+      return;
+    }
+    current.fields[key] = value.value;
+  });
+  return { entries, errors };
+}
+
+/** Returns a list of problems; an empty list means every exception is acceptable. */
+export function validateExceptions(toml, now = new Date()) {
+  const { entries, errors } = parseExceptions(toml);
+  const problems = [...errors];
+  const limit = now.getTime() + MAX_EXCEPTION_DAYS * DAY_MS;
+  for (const { line, fields } of entries) {
+    const at = `osv-scanner.toml:${line}`;
+    const label = typeof fields.id === 'string' ? fields.id : 'entry';
+    if (fields.id === undefined || !/^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$/.test(fields.id)) {
+      problems.push(`${at}: exception needs an advisory "id" such as GHSA-xxxx-xxxx-xxxx`);
+    }
+    if (fields.reason === undefined || fields.reason.trim() === '') {
+      problems.push(`${at}: exception ${label} is missing a "reason"`);
+    } else if (/[\u0000-\u001f\u007f]/.test(fields.reason)) {
+      problems.push(`${at}: exception ${label} has control characters in its "reason"`);
+    }
+    if (fields.ignoreUntil === undefined) {
+      problems.push(`${at}: exception ${label} is missing "ignoreUntil"`);
+    } else if (fields.ignoreUntil.getTime() > limit) {
+      problems.push(
+        `${at}: exception ${label} ignores until ${fields.ignoreUntil.toISOString().slice(0, 10)}, more than ${MAX_EXCEPTION_DAYS} days away`,
+      );
+    }
+  }
+  return problems;
+}
+
+// ---------------------------------------------------------------------------
+// Output hygiene
+// ---------------------------------------------------------------------------
+
+/** One printable line of at most `max` characters; no control chars, backticks, angle brackets. */
+export function clean(value, max = 120) {
+  const text = String(value ?? '')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ')
+    .replace(/[`<>]/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text.length > max ? `${text.slice(0, max - 3)}...` : text;
+}
+
+function describe(advisory) {
+  const ids = [...advisory.ids].map((id) => clean(id, 40)).join(', ');
+  const score = String(advisory.group?.max_severity ?? '').trim();
+  const severity = score === '' ? 'no score' : `CVSS ${clean(score, 12)}`;
+  return `${clean(advisory.ecosystem, 20)} ${clean(advisory.name, 100)}@${clean(advisory.version, 40)}: ${ids} (${severity})`;
+}
+
+function exceptionLines(toml, baseToml) {
+  const current = parseExceptions(toml).entries.map((entry) => entry.fields);
+  const before = parseExceptions(baseToml ?? '').entries.map((entry) => entry.fields);
+  const same = (a, b) =>
+    a.id === b.id &&
+    a.reason === b.reason &&
+    a.ignoreUntil?.getTime() === b.ignoreUntil?.getTime();
+  return current.map((fields) => {
+    const until =
+      fields.ignoreUntil instanceof Date ? fields.ignoreUntil.toISOString().slice(0, 10) : '?';
+    const added = baseToml === undefined || !before.some((other) => same(other, fields));
+    return `  ${added ? '[new or changed in this change] ' : ''}${clean(fields.id, 64)} until ${until}: ${clean(fields.reason, 200)}`;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Running the scanner
+// ---------------------------------------------------------------------------
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+/** Scans `dir`. Exit 0 and 1 are results; anything else is retried, then thrown. */
+export async function scan(dir, config, { attempts = 3, delayMs = 5000, binary } = {}) {
+  const scanner = binary ?? process.env.OSV_SCANNER ?? 'osv-scanner';
+  const work = mkdtempSync(join(tmpdir(), 'aid-osv-'));
+  const outFile = join(work, 'out.json');
+  let lastError = 'unknown error';
+  try {
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      try {
+        let code = 0;
+        try {
+          await run(
+            scanner,
+            [
+              'scan',
+              'source',
+              '-r',
+              '--format',
+              'json',
+              '--output-file',
+              outFile,
+              '--config',
+              config,
+              dir,
+            ],
+            { maxBuffer: 64 * 1024 * 1024, timeout: 10 * 60 * 1000 },
+          );
+        } catch (error) {
+          if (typeof error?.code !== 'number') throw error;
+          code = error.code;
+          if (code !== 1) throw new Error(`osv-scanner exited with ${code}: ${clean(error.stderr, 300)}`);
+        }
+        if (!existsSync(outFile)) throw new Error(`osv-scanner (exit ${code}) wrote no result`);
+        return JSON.parse(readFileSync(outFile, 'utf8'));
+      } catch (error) {
+        lastError = clean(error?.message ?? error, 400);
+        console.error(`Scan attempt ${attempt}/${attempts} failed: ${lastError}`);
+        rmSync(outFile, { force: true });
+        if (attempt < attempts) await sleep(delayMs);
+      }
+    }
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+  throw new Error(`${SCAN_FAILED_MESSAGE}: ${lastError}`);
+}
+
+async function git(args, options = {}) {
+  const { stdout } = await run('git', args, { maxBuffer: 64 * 1024 * 1024, ...options });
+  return stdout;
+}
+
+function checkRef(ref) {
+  if (!/^[0-9A-Za-z][0-9A-Za-z._/-]*$/.test(ref ?? '') || ref.includes('..')) {
+    throw new Error('--base must be a commit SHA or branch name');
+  }
+  return ref;
+}
+
+// ---------------------------------------------------------------------------
+// diff
+// ---------------------------------------------------------------------------
+
+export async function runDiff(base, { log = console.log, delayMs } = {}) {
+  checkRef(base);
+  await git(['rev-parse', '--verify', '--quiet', `${base}^{commit}`], { cwd: repoRoot });
+  const changed = (
+    await git(['diff', '--name-only', '-z', base, 'HEAD', '--'], { cwd: repoRoot })
+  )
+    .split('\0')
+    .filter(Boolean);
+  if (!touchesDependencies(changed)) {
+    log('No dependency file changed; skipping the dependency scan.');
+    return 0;
+  }
+
+  const toml = existsSync(configPath) ? readFileSync(configPath, 'utf8') : '';
+  let baseToml;
+  try {
+    baseToml = await git(['show', `${base}:osv-scanner.toml`], { cwd: repoRoot });
+  } catch {
+    baseToml = undefined;
+  }
+  const exceptions = exceptionLines(toml, baseToml);
+  log(`Exceptions in osv-scanner.toml: ${exceptions.length === 0 ? 'none' : exceptions.length}`);
+  for (const line of exceptions) log(line);
+  const problems = validateExceptions(toml, new Date());
+  if (problems.length > 0) {
+    log('osv-scanner.toml is not acceptable:');
+    for (const problem of problems) log(`  ${clean(problem, 300)}`);
+    return 1;
+  }
+
+  const temp = mkdtempSync(join(tmpdir(), 'aid-dep-base-'));
+  const baseDir = join(temp, 'base');
+  let added = false;
+  try {
+    await git(['worktree', 'add', '--detach', baseDir, base], { cwd: repoRoot });
+    added = true;
+    const options = delayMs === undefined ? {} : { delayMs };
+    const baseScan = await scan(baseDir, configPath, options);
+    const headScan = await scan(repoRoot, configPath, options);
+    const fresh = newAdvisories(baseScan, headScan);
+    const gating = fresh.filter((advisory) => isGating(advisory.group));
+    log(
+      `New advisories: ${fresh.length} (${gating.length} at CVSS ${GATING_THRESHOLD.toFixed(1)} or higher, or unscored).`,
+    );
+    const below = fresh.filter((item) => !gating.includes(item));
+    for (const advisory of below.slice(0, 20)) log(`  below threshold: ${describe(advisory)}`);
+    if (below.length > 20) log(`  ...and ${below.length - 20} more below threshold.`);
+    if (gating.length === 0) return 0;
+    log('This change introduces gating advisories:');
+    for (const advisory of gating) log(`  ${describe(advisory)}`);
+    log('Upgrade the dependency, or add a time-limited exception to osv-scanner.toml with a reason.');
+    return 1;
+  } finally {
+    if (added) {
+      try {
+        await git(['worktree', 'remove', '--force', baseDir], { cwd: repoRoot });
+      } catch {
+        // The directory is removed below either way.
+      }
+    }
+    rmSync(temp, { recursive: true, force: true });
+    try {
+      await git(['worktree', 'prune'], { cwd: repoRoot });
+    } catch {
+      // Best effort.
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// full
+// ---------------------------------------------------------------------------
+
+const MAX_REPORT_LINES = 150;
+
+export function buildReport(headScan, problems = []) {
+  const all = [];
+  for (const advisory of flattenScan(headScan)) {
+    const known = all.find(
+      (other) =>
+        other.ecosystem === advisory.ecosystem &&
+        other.name === advisory.name &&
+        sharesKey(other.keys, advisory.keys),
+    );
+    if (known) {
+      if (!known.versions.includes(advisory.version)) known.versions.push(advisory.version);
+    } else {
+      all.push({ ...advisory, versions: [advisory.version] });
+    }
+  }
+  const gating = all.filter((advisory) => isGating(advisory.group));
+  const below = all.length - gating.length;
+  const lines = [];
+  if (problems.length > 0) {
+    lines.push('### osv-scanner.toml needs fixing', '');
+    for (const problem of problems) lines.push(`- ${clean(problem, 300)}`);
+    lines.push('');
+  }
+  if (gating.length > 0) {
+    lines.push(
+      `${gating.length} advisories are at CVSS ${GATING_THRESHOLD.toFixed(1)} or higher, or have no score. ` +
+        `${below} more are below the threshold and are not listed.`,
+      '',
+    );
+    const byEcosystem = new Map();
+    for (const advisory of gating) {
+      const key = clean(advisory.ecosystem, 30) || 'unknown';
+      byEcosystem.set(key, [...(byEcosystem.get(key) ?? []), advisory]);
+    }
+    let printed = 0;
+    for (const [ecosystem, items] of [...byEcosystem].sort(([a], [b]) => a.localeCompare(b))) {
+      lines.push(`### ${ecosystem} (${items.length})`, '');
+      for (const advisory of items) {
+        if (printed >= MAX_REPORT_LINES) break;
+        printed += 1;
+        const ids = advisory.ids.map((id) => clean(id, 40));
+        const links = ids
+          .filter((id) => /^[A-Za-z0-9-]+$/.test(id))
+          .slice(0, 1)
+          .map((id) => ` https://osv.dev/${id}`);
+        const score = String(advisory.group?.max_severity ?? '').trim();
+        lines.push(
+          `- \`${clean(advisory.name, 100)}@${advisory.versions.map((v) => clean(v, 40)).join(', ')}\`: ` +
+            `${ids.map((id) => `\`${id}\``).join(', ')} (${score === '' ? 'no score' : `CVSS ${clean(score, 12)}`})${links.join('')}`,
+        );
+      }
+      lines.push('');
+    }
+    if (gating.length > printed) lines.push(`...and ${gating.length - printed} more.`, '');
+  } else if (problems.length === 0) {
+    lines.push(`No advisories at CVSS ${GATING_THRESHOLD.toFixed(1)} or higher. ${below} below the threshold.`);
+  }
+  return {
+    ok: gating.length === 0 && problems.length === 0,
+    title: REPORT_TITLE,
+    body: lines.join('\n').trim(),
+  };
+}
+
+export async function runFull(reportFile, { log = console.log, delayMs } = {}) {
+  const toml = existsSync(configPath) ? readFileSync(configPath, 'utf8') : '';
+  const problems = validateExceptions(toml, new Date());
+  const options = delayMs === undefined ? {} : { delayMs };
+  const headScan = await scan(repoRoot, configPath, options);
+  const report = buildReport(headScan, problems);
+  writeFileSync(resolve(reportFile), `${JSON.stringify(report, null, 2)}\n`);
+  log(`Full scan finished: ${report.ok ? 'no gating advisories' : 'advisories need attention'}.`);
+  return 0;
+}
+
+// ---------------------------------------------------------------------------
+// CLI
+// ---------------------------------------------------------------------------
+
+function option(args, name) {
+  const index = args.indexOf(name);
+  return index === -1 ? undefined : args[index + 1];
+}
+
+async function main(argv) {
+  const [command, ...rest] = argv;
+  try {
+    if (command === 'diff') {
+      const base = option(rest, '--base');
+      if (!base) throw new Error('usage: dependency-policy.mjs diff --base <sha>');
+      return await runDiff(base);
+    }
+    if (command === 'full') {
+      const file = option(rest, '--report');
+      if (!file) throw new Error('usage: dependency-policy.mjs full --report <file>');
+      return await runFull(file);
+    }
+    throw new Error('usage: dependency-policy.mjs diff --base <sha> | full --report <file>');
+  } catch (error) {
+    console.error(clean(error?.message ?? error, 600));
+    return 2;
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  process.exitCode = await main(process.argv.slice(2));
+}

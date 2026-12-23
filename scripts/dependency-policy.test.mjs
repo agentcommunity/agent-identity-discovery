@@ -1,0 +1,190 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  buildReport,
+  clean,
+  isGating,
+  newAdvisories,
+  parseExceptions,
+  touchesDependencies,
+  validateExceptions,
+} from './dependency-policy.mjs';
+
+// Small excerpts of real OSV-Scanner JSON output.
+function scan(...packages) {
+  return { results: [{ source: { path: '/x/lock' }, packages }] };
+}
+function pkg(ecosystem, name, version, ...groups) {
+  return { package: { ecosystem, name, version }, groups };
+}
+const goNet = (version, ...groups) => pkg('Go', 'golang.org/x/net', version, ...groups);
+const high = { ids: ['GHSA-aaaa-bbbb-cccc'], aliases: ['CVE-2026-1', 'GHSA-aaaa-bbbb-cccc'], max_severity: '8.6' };
+const unscored = { ids: ['GO-2026-4440'], aliases: ['CVE-2025-47911', 'GO-2026-4440'], max_severity: '' };
+
+test('isGating: 7.0 gates, 6.9 does not, no score gates', () => {
+  assert.equal(isGating({ max_severity: '7.0' }), true);
+  assert.equal(isGating({ max_severity: '8.6' }), true);
+  assert.equal(isGating({ max_severity: '6.9' }), false);
+  assert.equal(isGating({ max_severity: '' }), true);
+  assert.equal(isGating({}), true);
+  assert.equal(isGating({ max_severity: 'CVSS:3.1/AV:N' }), true);
+});
+
+test('newAdvisories: a version bump that keeps an old advisory is not new', () => {
+  const base = scan(goNet('0.41.0', unscored));
+  const head = scan(goNet('0.42.0', { ...unscored, ids: ['GO-2026-4440', 'GHSA-new'] }));
+  assert.deepEqual(newAdvisories(base, head), []);
+});
+
+test('newAdvisories: matches on any shared alias even when ids differ', () => {
+  const base = scan(goNet('0.41.0', { ids: ['GO-2026-4440'], aliases: ['CVE-2025-47911'] }));
+  const head = scan(goNet('0.41.0', { ids: ['GHSA-zzzz'], aliases: ['CVE-2025-47911'] }));
+  assert.deepEqual(newAdvisories(base, head), []);
+});
+
+test('newAdvisories: the same advisory on a second package is new', () => {
+  const base = scan(goNet('0.41.0', unscored));
+  const head = scan(goNet('0.41.0', unscored), pkg('Go', 'golang.org/x/text', '0.26.0', unscored));
+  const found = newAdvisories(base, head);
+  assert.equal(found.length, 1);
+  assert.equal(found[0].name, 'golang.org/x/text');
+});
+
+test('newAdvisories: same name in another ecosystem is new, a new advisory is new', () => {
+  const base = scan(goNet('0.41.0', unscored));
+  const head = scan(
+    goNet('0.41.0', unscored, high),
+    pkg('npm', 'golang.org/x/net', '1.0.0', unscored),
+  );
+  const found = newAdvisories(base, head);
+  assert.deepEqual(found.map((item) => `${item.ecosystem}:${item.ids[0]}`).sort(), [
+    'Go:GHSA-aaaa-bbbb-cccc',
+    'npm:GO-2026-4440',
+  ]);
+});
+
+test('newAdvisories: one advisory on two versions of a package is reported once', () => {
+  const found = newAdvisories(scan(), scan(pkg('crates.io', 'rand', '0.8.5', high), pkg('crates.io', 'rand', '0.9.2', high)));
+  assert.equal(found.length, 1);
+});
+
+test('newAdvisories: tolerates empty scans', () => {
+  assert.deepEqual(newAdvisories({}, { results: [] }), []);
+});
+
+test('touchesDependencies', () => {
+  for (const path of [
+    'pnpm-lock.yaml',
+    'package.json',
+    'packages/aid/package.json',
+    'packages/aid-go/go.mod',
+    'packages/aid-go/go.sum',
+    'packages/aid-rs/Cargo.toml',
+    'packages/aid-rs/Cargo.lock',
+    'packages/aid-dotnet/src/AidDiscovery.csproj',
+    'packages/aid-py/pyproject.toml',
+    'packages/aid-java/build.gradle',
+    'packages/aid-java/gradle.lockfile',
+    'osv-scanner.toml',
+  ]) {
+    assert.equal(touchesDependencies([path]), true, path);
+  }
+  assert.equal(touchesDependencies(['README.md', 'packages/aid/src/index.ts']), false);
+  assert.equal(touchesDependencies([]), false);
+  assert.equal(touchesDependencies(['README.md', 'go.mod']), true);
+});
+
+const now = new Date('2026-12-22T12:00:00Z');
+const entry = (lines) => `[[IgnoredVulns]]\n${lines.join('\n')}\n`;
+
+test('validateExceptions: accepts a complete, short-lived exception and an empty file', () => {
+  assert.deepEqual(validateExceptions('', now), []);
+  assert.deepEqual(validateExceptions('# nothing yet\n', now), []);
+  assert.deepEqual(
+    validateExceptions(
+      entry(['id = "GHSA-aaaa-bbbb-cccc"', 'ignoreUntil = 2027-02-01', 'reason = "No fix yet" # why']),
+      now,
+    ),
+    [],
+  );
+});
+
+test('validateExceptions: rejects a missing reason', () => {
+  const problems = validateExceptions(entry(['id = "GHSA-aaaa-bbbb-cccc"', 'ignoreUntil = 2027-02-01']), now);
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /missing a "reason"/);
+  assert.match(validateExceptions(entry(['id = "GHSA-aaaa-bbbb-cccc"', 'ignoreUntil = 2027-02-01', 'reason = "  "']), now)[0], /reason/);
+});
+
+test('validateExceptions: rejects a missing ignoreUntil', () => {
+  const problems = validateExceptions(entry(['id = "GHSA-aaaa-bbbb-cccc"', 'reason = "x"']), now);
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /missing "ignoreUntil"/);
+});
+
+test('validateExceptions: rejects an exception more than 90 days away', () => {
+  const far = entry(['id = "GHSA-aaaa-bbbb-cccc"', 'ignoreUntil = 2027-03-23', 'reason = "x"']); // 91 days
+  assert.match(validateExceptions(far, now)[0], /more than 90 days/);
+  const ok = entry(['id = "GHSA-aaaa-bbbb-cccc"', 'ignoreUntil = 2027-03-21', 'reason = "x"']); // 89 days
+  assert.deepEqual(validateExceptions(ok, now), []);
+});
+
+test('validateExceptions: rejects what it does not understand', () => {
+  const bad = [
+    '[[PackageOverrides]]\nname = "x"\nignore = true\n',
+    'GoVersionOverride = "1.22"\n',
+    entry(['id = "GHSA-aaaa-bbbb-cccc"', 'ignoreUntil = "2027-02-01"', 'reason = "x"']),
+    entry(['id = "GHSA-aaaa-bbbb-cccc"', 'ignoreUntil = 2027-02-31', 'reason = "x"']),
+    entry(['id = "GHSA-aaaa-bbbb-cccc"', 'ignoreUntil = 2027-02-01', 'reason = "x"', 'ignore = true']),
+    entry(['id = "GHSA-aaaa-bbbb-cccc"', 'id = "GHSA-dddd"', 'ignoreUntil = 2027-02-01', 'reason = "x"']),
+    entry(['id = "GHSA-aaaa-bbbb-cccc"', 'ignoreUntil = 2027-02-01', 'reason = """multi\nline"""']),
+    entry(['id = "a b"', 'ignoreUntil = 2027-02-01', 'reason = "x"']),
+    'id = "GHSA-aaaa-bbbb-cccc"\n',
+  ];
+  for (const toml of bad) assert.notDeepEqual(validateExceptions(toml, now), [], toml);
+});
+
+test('parseExceptions: reads several entries, datetimes and literal strings', () => {
+  const { entries, errors } = parseExceptions(
+    `${entry(['id = "GO-2026-1"', 'ignoreUntil = 2027-01-15T00:00:00Z', "reason = 'a \"quoted\" word'"])}\n${entry(['id = "RUSTSEC-2026-1"', 'ignoreUntil = 2027-01-20', 'reason = "r"'])}`,
+  );
+  assert.deepEqual(errors, []);
+  assert.equal(entries.length, 2);
+  assert.equal(entries[0].fields.reason, 'a "quoted" word');
+});
+
+test('clean strips control characters, backticks and markup, and caps length', () => {
+  assert.equal(clean('a\nb\r`c`<d>'), "a b 'c''d'");
+  assert.equal(clean('x'.repeat(500), 20).length, 20);
+});
+
+test('buildReport: lists gating advisories by ecosystem and ignores low scores', () => {
+  const low = { ids: ['GHSA-low'], aliases: [], max_severity: '3.1' };
+  const hostile = { ids: ['GHSA-evil'], aliases: [], max_severity: '9.0' };
+  const report = buildReport({
+    results: [
+      {
+        packages: [
+          goNet('0.41.0', unscored),
+          pkg('crates.io', 'quinn-proto', '0.11.13', { ids: ['RUSTSEC-2026-0037'], aliases: [], max_severity: '8.7' }),
+          pkg('npm', 'fast-uri', '3.1.0', low),
+          pkg('npm', '@x/pkg`\n# injected', '1.0.0', hostile),
+        ],
+      },
+    ],
+  });
+  assert.equal(report.ok, false);
+  assert.equal(report.title, 'Dependency advisories need attention');
+  for (const text of ['### Go (1)', '### crates.io (1)', '### npm (1)', 'golang.org/x/net', 'quinn-proto', 'GHSA-evil']) {
+    assert.ok(report.body.includes(text), text);
+  }
+  assert.ok(!report.body.includes('GHSA-low'));
+  assert.ok(!/\n# injected/.test(report.body));
+});
+
+test('buildReport: ok with no gating advisories, not ok with invalid exceptions', () => {
+  assert.equal(buildReport({ results: [] }).ok, true);
+  const bad = buildReport({ results: [] }, ['osv-scanner.toml:3: nope']);
+  assert.equal(bad.ok, false);
+  assert.match(bad.body, /nope/);
+});
