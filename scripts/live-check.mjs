@@ -138,7 +138,7 @@ async function expectPythonDiscovery(domain, expectedUri) {
     '    from aid_py import discover',
     'except ImportError as error:',
     '    sys.exit("aid-discovery is not importable: " + str(error))',
-    'record, _ = discover(sys.argv[1])',
+    'record, _ = discover(sys.argv[1], well_known_fallback=False)',
     'print(record["uri"])',
   ].join('\n');
   const { code, output } = await runCommand(python, ['-c', script, domain]);

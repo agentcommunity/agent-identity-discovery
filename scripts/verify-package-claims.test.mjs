@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
@@ -72,40 +72,72 @@ test('verifier preserves a prior aid build output while it verifies package clai
   assert.equal(hashTree(distDirectory), before);
 });
 
-test('verifier passes with agentcommunity.org blocked and never contacts it', () => {
+const blocker = join(repoRoot, 'scripts/test-support/block-live-domain.cjs');
+
+function runUnderBlocker(command, args, options = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'aid-block-live-domain-'));
-  const preload = join(directory, 'block-live-domain.cjs');
   const attempts = join(directory, 'attempts.log');
-  writeFileSync(
-    preload,
-    [
-      "const fs = require('node:fs');",
-      "const dns = require('node:dns');",
-      "const dgram = require('node:dgram');",
-      "const net = require('node:net');",
-      'const log = (kind, target) => fs.appendFileSync(process.env.BLOCK_LOG, `${kind} ${target}\\n`);',
-      'const blocked = (value) => /agentcommunity\\.org/i.test(String(value));',
-      'const lookup = dns.lookup;',
-      "dns.lookup = function (host, ...rest) { if (blocked(host)) { log('lookup', host); const cb = rest[rest.length - 1]; return cb(Object.assign(new Error('blocked'), { code: 'ENOTFOUND' })); } return lookup.call(this, host, ...rest); };",
-      'const send = dgram.Socket.prototype.send;',
-      "dgram.Socket.prototype.send = function (msg, ...rest) { if (blocked(Buffer.isBuffer(msg) ? msg.toString('latin1') : msg)) log('dns-query', 'agentcommunity.org'); return send.call(this, msg, ...rest); };",
-      'const connect = net.Socket.prototype.connect;',
-      "net.Socket.prototype.connect = function (...args) { const o = args[0]; if (o && blocked(o.host)) { log('connect', o.host); throw new Error('blocked'); } return connect.apply(this, args); };",
-      'const realFetch = globalThis.fetch;',
-      "globalThis.fetch = function (input, ...rest) { const url = typeof input === 'string' ? input : input.url ?? String(input); if (blocked(url)) { log('fetch', url); return Promise.reject(new Error('blocked')); } return realFetch.call(this, input, ...rest); };",
-    ].join('\n'),
-  );
   try {
-    const verification = spawnSync('node', ['scripts/verify-package-claims.mjs'], {
+    const result = spawnSync(command, args, {
       cwd: repoRoot,
       encoding: 'utf8',
-      env: { ...process.env, NODE_OPTIONS: `--require ${preload}`, BLOCK_LOG: attempts },
+      ...options,
+      env: { ...process.env, NODE_OPTIONS: `--require ${blocker}`, BLOCK_LOG: attempts },
     });
-    assert.equal(verification.status, 0, verification.stderr);
-    assert.equal(existsSync(attempts) ? readFileSync(attempts, 'utf8') : '', '');
+    return { result, attempts: existsSync(attempts) ? readFileSync(attempts, 'utf8') : '' };
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+}
+
+// Positive controls: each path the blocker claims to cover must be caught, or a clean log proves nothing.
+const blockerControls = {
+  'dns.lookup': "require('node:dns').lookup('x.agentcommunity.org', () => {})",
+  'dns.resolve': "require('node:dns').resolve('x.agentcommunity.org', 'TXT', () => {})",
+  'dns.resolveTxt': "require('node:dns').resolveTxt('_agent.agentcommunity.org', () => {})",
+  'dns.promises.resolveTxt': "require('node:dns').promises.resolveTxt('_agent.agentcommunity.org').catch(() => {})",
+  'dns.Resolver.resolveTxt': "new (require('node:dns').Resolver)().resolveTxt('_agent.agentcommunity.org', () => {})",
+  'dns.promises.Resolver.resolveTxt': "new (require('node:dns').promises.Resolver)().resolveTxt('_agent.agentcommunity.org').catch(() => {})",
+  fetch: "fetch('https://aid.agentcommunity.org/').catch(() => {})",
+  'https.request': "try { require('node:https').request('https://agentcommunity.org/x') } catch {}",
+  'net.connect': "try { require('node:net').connect({ host: 'agentcommunity.org', port: 80 }).on('error', () => {}) } catch {}",
+  'https GET dns packet (base64url in path)':
+    "const w = Buffer.concat([Buffer.from([14]), Buffer.from('agentcommunity'), Buffer.from([3]), Buffer.from('org'), Buffer.from([0])]); try { require('node:https').request({ hostname: '127.0.0.1', path: '/dns-query?dns=' + w.toString('base64url') }).on('error', () => {}) } catch {}",
+  'http POST dns packet (body)':
+    "const w = Buffer.concat([Buffer.from([14]), Buffer.from('agentcommunity'), Buffer.from([3]), Buffer.from('org'), Buffer.from([0])]); const r = require('node:http').request({ hostname: '127.0.0.1', port: 1, method: 'POST' }); r.on('error', () => {}); r.end(w)",
+  'dgram.send (wire form)':
+    "const s = require('node:dgram').createSocket('udp4'); const name = Buffer.concat([Buffer.from([14]), Buffer.from('agentcommunity'), Buffer.from([3]), Buffer.from('org'), Buffer.from([0])]); try { s.send(name, 53, '127.0.0.1') } catch {} s.close()",
+};
+
+for (const [path, code] of Object.entries(blockerControls)) {
+  test(`live-domain blocker catches ${path}`, () => {
+    const { result, attempts } = runUnderBlocker('node', ['-e', code]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.notEqual(attempts, '', `${path} was not logged`);
+  });
+}
+
+// dns-query sends the packet over DNS-over-HTTPS to the resolver address, so only the packet carries the name.
+test('live-domain blocker catches the SDK DNS client (dns-query)', () => {
+  const script =
+    "require('./packages/aid/dist/index.cjs').discover('agentcommunity.org', { wellKnownFallback: false, timeout: 1500 }).catch(() => {})";
+  const { attempts } = runUnderBlocker('node', ['-e', script]);
+  assert.match(attempts, /^https?\.(request|get|ClientRequest\.\w+) /m);
+});
+
+test('live-domain blocker ignores other names', () => {
+  const code = "require('node:dns').lookup('localhost', () => {}); fetch('http://127.0.0.1:1/').catch(() => {})";
+  const { attempts } = runUnderBlocker('node', ['-e', code]);
+  assert.equal(attempts, '');
+});
+
+// Node and the doctor CLI run under the blocker. The Python wheel runs in its own interpreter, so it
+// is covered separately: its resolver is replaced and rejects any name except the fixture domain
+// (asserted statically below and enforced by the verifier at run time).
+test('verifier passes with agentcommunity.org blocked and never contacts it', () => {
+  const { result, attempts } = runUnderBlocker('node', ['scripts/verify-package-claims.mjs']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(attempts, '');
 });
 
 test('verifier passes no agentcommunity.org domain to any discover or check call', () => {
@@ -115,6 +147,8 @@ test('verifier passes no agentcommunity.org domain to any discover or check call
   assert.match(verifier, /AID_ALLOW_INSECURE_WELL_KNOWN=1/);
   assert.match(verifier, /importlib\.import_module\('aid_py\.discover'\)/);
   assert.match(verifier, /_query_txt_record = /);
+  assert.match(verifier, /discover_module\.discover\('\$\{fixtureDomain\}'\)/);
+  assert.match(verifier, /unexpected DNS query/);
 });
 
 test('reads the exact wheel license bytes from each supported setuptools layout', () => {

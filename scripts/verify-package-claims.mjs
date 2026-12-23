@@ -298,7 +298,10 @@ async function verifyArtifacts() {
     [
       'import importlib',
       "discover_module = importlib.import_module('aid_py.discover')",
-      `discover_module._query_txt_record = lambda fqdn, timeout: (['${fixtureTxtRecord}'], 300)`,
+      'def fixed_resolver(fqdn, timeout):',
+      `    if fqdn != '_agent.${fixtureDomain}': raise RuntimeError('unexpected DNS query: ' + fqdn)`,
+      `    return (['${fixtureTxtRecord}'], 300)`,
+      'discover_module._query_txt_record = fixed_resolver',
       `record, _ = discover_module.discover('${fixtureDomain}')`,
       "print(record['uri'])",
     ].join('\n'),
