@@ -75,7 +75,7 @@ export const REFERENCE_EXAMPLES: Example[] = [
     domain: 'complete.agentcommunity.org',
     icon: '✨',
     content:
-      'v=aid2;p=mcp;u=https://api.complete.agentcommunity.org/mcp;d=https://docs.agentcommunity.org/complete;e=2026-12-31T23:59:59Z;s=Complete v2 with all features',
+      'v=aid2;p=mcp;u=https://api.complete.agentcommunity.org/mcp;d=https://docs.agentcommunity.org/complete;e=2027-12-31T23:59:59Z;s=Complete v2 with all features',
     category: 'reference',
   },
   {

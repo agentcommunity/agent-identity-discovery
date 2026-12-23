@@ -60,9 +60,24 @@ locals {
     }
   }
 
-  # Final set: generated examples by default; merge optional protocol-specific examples when enabled
-  # The all_examples map is generated in examples.tf
-  records = var.include_protocol_specific ? merge(local.all_examples, local.protocol_specific_records) : local.all_examples
+  # Production records that are not showcase examples. The workflow purges every
+  # `_agent.*` TXT record before each apply, which includes the apex
+  # `_agent.agentcommunity.org`, so the apex must be created here or it disappears.
+  # Keep it identical to https://agentcommunity.org/.well-known/agent.
+  production_records = {
+    apex = {
+      name  = local.record_prefix
+      value = "v=aid2;u=https://agentcommunity.org/mcp;p=mcp;s=Agent Community;d=https://agentcommunity.org/developers"
+    }
+  }
+
+  # Final set: production records, generated examples, and (when enabled) the optional
+  # protocol-specific examples. The all_examples map is generated in examples.tf
+  records = merge(
+    local.production_records,
+    local.all_examples,
+    var.include_protocol_specific ? local.protocol_specific_records : {},
+  )
 }
 
 # Iterate and create DNS TXT records

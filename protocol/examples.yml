@@ -47,7 +47,7 @@ examples:
   reference:
     complete:
       domain: 'complete.agentcommunity.org'
-      record: 'v=aid2;p=mcp;u=https://api.complete.agentcommunity.org/mcp;d=https://docs.agentcommunity.org/complete;e=2026-12-31T23:59:59Z;s=Complete v2 with all features'
+      record: 'v=aid2;p=mcp;u=https://api.complete.agentcommunity.org/mcp;d=https://docs.agentcommunity.org/complete;e=2027-12-31T23:59:59Z;s=Complete v2 with all features'
       icon: '✨'
       description: 'Complete v2 example with all features'
       category: 'reference'
