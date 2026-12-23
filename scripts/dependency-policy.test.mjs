@@ -241,3 +241,48 @@ test('clean neutralises GitHub Actions workflow commands', () => {
   assert.ok(!clean('##[group]x').includes('##['));
   assert.ok(!clean('::add-mask::x').startsWith('::'));
 });
+
+// Every name OSV-Scanner 2.8.1 reads by default (checked against each extractor's
+// FileRequired and against the scanner on sample files), and names it must not claim.
+const READ_BY_SCANNER = [
+  'package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'go.mod',
+  'Cargo.lock', 'gradle.lockfile', 'buildscript-gradle.lockfile', 'pom.xml', 'a/b.pom',
+  'gradle/verification-metadata.xml', 'packages.lock.json', 'packages.config', 'Directory.Packages.props',
+  'Directory.Build.props', 'packages/aid-dotnet/Directory.Build.props', 'App.csproj', 'App.vbproj',
+  'App.fsproj', 'App.deps.json', 'poetry.lock', 'uv.lock', 'pdm.lock', 'Pipfile.lock', 'pylock.toml',
+  'pylock.dev.toml', 'requirements.txt', 'dev-requirements.txt', 'requirements-dev.txt',
+  'prod.requirements.txt', 'composer.lock', 'Gemfile.lock', 'gems.locked', 'mix.lock', 'pubspec.lock',
+  'package_config.json', 'renv.lock', 'conan.lock', 'cabal.project.freeze', 'stack.yaml.lock',
+  'Package.resolved', 'osv-scanner-custom.json', 'a.cdx.json', 'a.cdx.xml', 'bom.json', 'bom.xml',
+  'BOM.JSON', 'a.spdx', 'a.spdx.json', 'b.spdx.yml', 'c.spdx.rdf', 'd.spdx.xml', 'x/y/App.spdx.json',
+];
+const TOUCH_ONLY = [
+  'package.json', 'packages/aid/package.json', 'pnpm-workspace.yaml', 'bun.lockb', 'deno.lock',
+  'go.sum', 'Cargo.toml', 'pyproject.toml', 'Pipfile', 'build.gradle', 'build.gradle.kts',
+  'settings.gradle', 'libs.versions.toml', 'osv-scanner.toml', 'Shared.props', 'Shared.targets',
+  'vendor/zlib/zlib.c', 'third_party/x.h', 'var/lib/dpkg/status', 'lib/apk/db/installed',
+];
+const IRRELEVANT = [
+  'README.md', 'src/index.ts', 'requirements.in', 'docs/requirements.md', 'other/verification-metadata.xml',
+  'notes.spdx.txt', 'e.spdx.json.bak', 'bomb.json', 'src/vendor.c', 'a.cdx.txt',
+];
+
+test('file table: every name the scanner reads touches dependencies and is expected as a source', () => {
+  for (const path of READ_BY_SCANNER) {
+    assert.equal(touchesDependencies([path]), true, `touches ${path}`);
+    assert.deepEqual(expectedSources([path]), [path], `expects ${path}`);
+  }
+});
+
+test('file table: touch-only names trigger the scan but are not expected as sources', () => {
+  for (const path of TOUCH_ONLY) {
+    assert.equal(touchesDependencies([path]), true, `touches ${path}`);
+    assert.deepEqual(expectedSources([path]), [], `does not expect ${path}`);
+  }
+});
+
+test('file table: unrelated names do nothing, and node_modules lockfiles are not expected', () => {
+  for (const path of IRRELEVANT) assert.equal(touchesDependencies([path]), false, path);
+  assert.deepEqual(expectedSources(['node_modules/x/package-lock.json', 'a/node_modules/pnpm-lock.yaml']), []);
+  assert.equal(touchesDependencies(['node_modules/x/package-lock.json']), true);
+});

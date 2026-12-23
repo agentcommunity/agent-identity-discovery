@@ -33,7 +33,7 @@ function walk(d) {
     if (name === '.git') continue;
     const path = join(d, name);
     if (statSync(path).isDirectory()) { walk(path); continue; }
-    if (!['pnpm-lock.yaml', 'go.mod'].includes(name) || ignored.includes(name) || skip.includes(name)) continue;
+    if (!['pnpm-lock.yaml', 'go.mod', 'Directory.Build.props', 'npm-shrinkwrap.json'].includes(name) || ignored.includes(name) || skip.includes(name)) continue;
     const text = readFileSync(path, 'utf8');
     if (text.trim() === 'CORRUPT') { console.error('Error running javascript/pnpmlock extractor: ' + path.slice(1) + ': could not extract'); continue; }
     const packages = JSON.parse(text).packages;
@@ -238,6 +238,61 @@ test('an exception more than 90 days away fails the gate before any scan, and is
   assert.match(result.out, /\[new or changed in this change\] GHSA-aaaa-bbbb-cccc/);
   assert.match(result.out, /more than 90 days/);
   assert.equal(result.calls.length, 0);
+});
+
+test('a PR that only adds Directory.Build.props with a vulnerable package is scanned and gated', async () => {
+  const repo = makeRepo();
+  const base = repo.commit({ 'pnpm-lock.yaml': lock(), 'README.md': 'a' });
+  repo.commit({ 'packages/aid-dotnet/Directory.Build.props': lock(gating) });
+  const result = await gate(repo, base);
+  assert.equal(result.code, 1);
+  assert.equal(result.calls.length, 2);
+  assert.match(result.out, /GHSA-aaaa-bbbb-cccc/);
+});
+
+test('a PR that only adds npm-shrinkwrap.json with a vulnerable package is scanned and gated', async () => {
+  const repo = makeRepo();
+  const base = repo.commit({ 'README.md': 'a', 'pnpm-lock.yaml': lock() });
+  repo.commit({ 'npm-shrinkwrap.json': lock(gating) });
+  const result = await gate(repo, base);
+  assert.equal(result.code, 1);
+});
+
+test('a PR that repairs an unreadable lockfile passes, with a warning naming the file', async () => {
+  const repo = makeRepo();
+  const base = repo.commit({ 'pnpm-lock.yaml': 'CORRUPT', 'go.mod': lock() });
+  repo.commit({ 'pnpm-lock.yaml': lock() });
+  const result = await gate(repo, base);
+  assert.equal(result.code, 0);
+  assert.match(result.out, /Warning: at the merge base, the scanner could not read: .*pnpm-lock\.yaml/);
+  assertNoLeftovers(result);
+});
+
+test('repairing a lockfile still gates an advisory the repaired file brings in', async () => {
+  const repo = makeRepo();
+  const base = repo.commit({ 'pnpm-lock.yaml': 'CORRUPT', 'go.mod': lock() });
+  repo.commit({ 'pnpm-lock.yaml': lock(gating) });
+  const result = await gate(repo, base);
+  assert.equal(result.code, 1);
+  assert.match(result.out, /GHSA-aaaa-bbbb-cccc/);
+});
+
+test('a head that still has an unreadable file fails even when the base was also unreadable', async () => {
+  const repo = makeRepo();
+  const base = repo.commit({ 'pnpm-lock.yaml': 'CORRUPT', 'go.mod': lock() });
+  repo.commit({ 'go.mod': lock(mild) });
+  const result = await gate(repo, base);
+  assert.equal(result.code, 2);
+  assert.match(result.err, /pnpm-lock\.yaml/);
+});
+
+test('a scanner that cannot run on the base still fails closed', async () => {
+  const repo = makeRepo();
+  const base = repo.commit({ 'pnpm-lock.yaml': 'CORRUPT' });
+  repo.commit({ 'pnpm-lock.yaml': lock() });
+  const result = await gate(repo, base, { FAKE_FAIL: '1' });
+  assert.equal(result.code, 2);
+  assert.equal(result.calls.length, 3);
 });
 
 test('full: writes a report, and refuses to when a lockfile cannot be read', async () => {

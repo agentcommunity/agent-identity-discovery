@@ -7,6 +7,10 @@
 // Advisory text, package names and exception reasons are untrusted. Nothing here
 // builds a shell string: child processes get argument arrays only, and anything
 // printed or written to a report is sanitised first.
+//
+// The scanner accepts some malformed files without any error (garbage yarn.lock,
+// gradle.lockfile and requirements.txt were seen passing), so the coverage check proves
+// that a file was read, not that it was understood.
 import { execFile } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -116,48 +120,104 @@ export function newAdvisories(baseScan, headScan) {
 }
 
 // One table drives both "did this change touch a dependency file" and "which tracked
-// files must the scanner have read". `scanned` marks the files OSV-Scanner 2.8.1 reads
-// as lockfiles or manifests; the others change what it reports without being read.
-const exact = (...names) => (name) => names.includes(name);
+// files must the scanner have read". It lists what the default extractors of OSV-Scanner
+// 2.8.1 accept (the `lockfile`, `sbom` and `directory` presets, checked against each
+// extractor's FileRequired in osv-scalibr and osv-scanner at that release). `scanned`
+// marks files the scanner reads, so each must show up as a scanned source; the others only
+// change what it reports. `matches` gets the file name and the repo-relative path.
+const names = (...list) => (name) => list.includes(name);
+const lower = (value) => value.toLowerCase();
+const VENDOR_DIRS = [
+  '3rdparty', 'dep', 'deps', 'thirdparty', 'third-party', 'third_party', 'libs', 'external',
+  'externals', 'vendor', 'vendored',
+];
+const OS_DATABASES = [
+  'lib/apk/db/installed', 'var/lib/apk/db/installed', 'usr/lib/apk/db/installed',
+  'var/lib/dpkg/status', 'usr/lib/opkg/status',
+];
+
 export const DEPENDENCY_FILES = [
   {
     scanned: true,
-    matches: exact(
-      'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'go.mod', 'Cargo.lock',
-      'gradle.lockfile', 'buildscript-gradle.lockfile', 'pom.xml', 'packages.lock.json',
-      'packages.config', 'poetry.lock', 'uv.lock', 'pdm.lock', 'Pipfile.lock', 'pylock.toml',
-      'composer.lock', 'Gemfile.lock', 'gems.locked', 'mix.lock', 'pubspec.lock', 'renv.lock',
-      'conan.lock', 'cabal.project.freeze', 'stack.yaml.lock',
-    ),
-  },
-  // OSV-Scanner reads any text file named like requirements*.txt, *requirements*.txt.
-  { scanned: true, matches: (name) => /^[^/]*requirements[^/]*\.txt$/.test(name) },
-  {
-    scanned: false,
-    matches: exact(
-      'package.json', 'pnpm-workspace.yaml', 'bun.lockb', 'deno.lock', 'go.sum', 'Cargo.toml',
-      'pyproject.toml', 'Pipfile', 'build.gradle', 'build.gradle.kts', 'settings.gradle',
-      'settings.gradle.kts', 'libs.versions.toml', 'verification-metadata.xml',
-      'Directory.Packages.props', 'package_config.json', 'osv-scanner.toml',
+    matches: names(
+      // JavaScript
+      'package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock',
+      // Go, Rust
+      'go.mod', 'Cargo.lock',
+      // Java
+      'gradle.lockfile', 'buildscript-gradle.lockfile', 'pom.xml',
+      // .NET
+      'packages.lock.json', 'packages.config', 'Directory.Packages.props', 'Directory.Build.props',
+      // Python
+      'poetry.lock', 'uv.lock', 'pdm.lock', 'Pipfile.lock', 'pylock.toml',
+      // Other languages
+      'composer.lock', 'Gemfile.lock', 'gems.locked', 'mix.lock', 'pubspec.lock',
+      'package_config.json', 'renv.lock', 'conan.lock', 'cabal.project.freeze',
+      'stack.yaml.lock', 'Package.resolved',
+      // OSV-Scanner's own format
       'osv-scanner-custom.json',
     ),
   },
-  { scanned: false, matches: (name) => name.endsWith('.csproj') || name.endsWith('.deps.json') },
+  { scanned: true, matches: (name) => /^pylock\.[^/]*\.toml$/.test(name) },
+  { scanned: true, matches: (name) => name.endsWith('.txt') && name.includes('requirements') },
+  { scanned: true, matches: (name) => name.endsWith('.pom') },
+  {
+    scanned: true,
+    matches: (name) => ['.csproj', '.vbproj', '.fsproj', '.deps.json'].some((ext) => name.endsWith(ext)),
+  },
+  { scanned: true, matches: (_name, path) => /(^|\/)gradle\/verification-metadata\.xml$/.test(path) },
+  {
+    // CycloneDX: *.cdx.json, *.cdx.xml, bom.json, bom.xml. SPDX: *.spdx, or ".spdx." in the
+    // name, with a .json, .spdx, .yml, .rdf or .xml extension. Both ignore case.
+    scanned: true,
+    matches: (name) => {
+      const base = lower(name);
+      const cdx = base.endsWith('.cdx.json') || base.endsWith('.cdx.xml') || ['bom.json', 'bom.xml'].includes(base);
+      const spdx =
+        (base.endsWith('.spdx') || base.includes('.spdx.')) &&
+        ['.json', '.spdx', '.yml', '.rdf', '.xml'].some((ext) => base.endsWith(ext));
+      return cdx || spdx;
+    },
+  },
+  {
+    scanned: false,
+    matches: names(
+      'package.json', 'pnpm-workspace.yaml', 'bun.lockb', 'deno.lock', 'go.sum', 'Cargo.toml',
+      'pyproject.toml', 'Pipfile', 'build.gradle', 'build.gradle.kts', 'settings.gradle',
+      'settings.gradle.kts', 'libs.versions.toml', 'osv-scanner.toml',
+    ),
+  },
+  // MSBuild files that can carry package references or versions for a .NET project.
+  { scanned: false, matches: (name) => name.endsWith('.props') || name.endsWith('.targets') },
+  // C and C++ sources under a vendored-library directory, which the scanner fingerprints.
+  {
+    scanned: false,
+    matches: (name, path) =>
+      ['.hpp', '.h', '.hh', '.cc', '.c', '.cpp'].some((ext) => name.endsWith(ext)) &&
+      path.split('/').slice(0, -1).some((part) => VENDOR_DIRS.includes(part)),
+  },
+  // Operating-system package databases, read only at these exact paths.
+  { scanned: false, matches: (_name, path) => OS_DATABASES.includes(path) },
 ];
+
+const toSlash = (path) => String(path).replaceAll('\\', '/');
 
 /** True when any changed path can change what the dependency scan reports. */
 export function touchesDependencies(paths) {
-  return paths.some((path) => {
-    const name = basename(String(path));
-    return DEPENDENCY_FILES.some((entry) => entry.matches(name));
+  return paths.some((raw) => {
+    const path = toSlash(raw);
+    return DEPENDENCY_FILES.some((entry) => entry.matches(basename(path), path));
   });
 }
 
-/** Tracked files the scanner is expected to have read. */
+/** Tracked files the scanner is expected to have read (it skips anything under node_modules). */
 export function expectedSources(paths) {
-  return paths.filter((path) => {
-    const name = basename(String(path));
-    return DEPENDENCY_FILES.some((entry) => entry.scanned && entry.matches(name));
+  return paths.filter((raw) => {
+    const path = toSlash(raw);
+    return (
+      !path.split('/').includes('node_modules') &&
+      DEPENDENCY_FILES.some((entry) => entry.scanned && entry.matches(basename(path), path))
+    );
   });
 }
 
@@ -338,39 +398,57 @@ function realOrSame(path) {
   }
 }
 
+/** Files named in the scanner's "Error running <extractor> extractor:" log blocks. */
+function extractorErrors(stderr) {
+  const lines = String(stderr).split('\n');
+  const found = [];
+  lines.forEach((line, index) => {
+    const head = line.match(/^Error running (\S+) extractor:(.*)$/);
+    if (!head) return;
+    if (head[2].trim() !== '') found.push(head[2].trim());
+    for (let next = index + 1; next < lines.length && /^\s+\S/.test(lines[next]); next += 1) {
+      found.push(lines[next].trim());
+    }
+    if (head[2].trim() === '' && found.length === 0) found.push(head[1]);
+  });
+  return found.map((entry) => clean(entry, 200));
+}
+
 /**
  * The scanner logs, rather than fails, when it cannot read a file, and it skips files it
  * was not asked about. Either would leave a hole in the gate, so every tracked file it is
  * expected to read must show up as scanned, and no extractor may have reported an error.
+ * Returns what is wrong, empty when the scan can be trusted.
  */
-async function checkCoverage(dir, scanned, stderr) {
-  const errors = String(stderr)
-    .split('\n')
-    .filter((line) => /^Error running /.test(line));
+async function coverageProblems(dir, scanned, stderr) {
+  const problems = [];
+  const errors = extractorErrors(stderr);
   if (errors.length > 0) {
-    throw new UntrustedScan(
-      `the scanner could not read some files: ${errors.slice(0, 5).map((line) => clean(line, 300)).join(' | ')}`,
-    );
+    problems.push(`the scanner could not read: ${errors.slice(0, 5).join(' | ')}`);
   }
   const root = realOrSame(dir);
   const seen = new Set(scanned.map((path) => relative(root, realOrSame(path))));
   const tracked = (await git(['ls-files', '-z'], { cwd: dir })).split('\0').filter(Boolean);
   const missing = expectedSources(tracked).filter((path) => !seen.has(path));
   if (missing.length > 0) {
-    throw new UntrustedScan(
+    problems.push(
       `the scanner did not read ${missing.length} dependency file(s): ${missing.slice(0, 10).map((path) => clean(path, 150)).join(', ')}`,
     );
   }
+  return problems;
 }
 
 /**
  * Scans `dir`, a clean checkout. Exit 0 and 1 are results; anything else is retried, then
  * thrown. Gitignored files are scanned too, so a .gitignore line cannot hide a lockfile.
+ * With `tolerateUnreadable`, files the scanner could not read do not fail the scan: they
+ * are listed in `result.unreadable` instead (used for the base, where fewer advisories can
+ * only make more of them count as new).
  */
 export async function scan(
   dir,
   config,
-  { attempts = 3, delayMs = 5000, scanner: binary, tmpRoot = tmpdir() } = {},
+  { attempts = 3, delayMs = 5000, scanner: binary, tmpRoot = tmpdir(), tolerateUnreadable = false } = {},
 ) {
   const scanner = binary ?? process.env.OSV_SCANNER ?? 'osv-scanner';
   const work = mkdtempSync(join(tmpRoot, 'aid-osv-'));
@@ -414,7 +492,11 @@ export async function scan(
             (match) => match[1],
           ),
         ];
-        await checkCoverage(dir, scanned, stderr);
+        const problems = await coverageProblems(dir, scanned, stderr);
+        if (problems.length > 0) {
+          if (!tolerateUnreadable) throw new UntrustedScan(problems.join('; '));
+          result.unreadable = problems;
+        }
         return result;
       } catch (error) {
         lastError = clean(error?.message ?? error, 600);
@@ -517,7 +599,12 @@ export async function runDiff(
     const config = join(root, 'osv-scanner.toml');
     writeFileSync(config, toml);
     const options = { scanner, tmpRoot, ...(delayMs === undefined ? {} : { delayMs }) };
-    const baseScan = await scan(baseDir, config, options);
+    const baseScan = await scan(baseDir, config, { ...options, tolerateUnreadable: true });
+    for (const problem of baseScan.unreadable ?? []) {
+      log(
+        `Warning: at the merge base, ${problem}. Using its partial result; a smaller base can only make more advisories count as new.`,
+      );
+    }
     const headScan = await scan(headDir, config, options);
     const fresh = newAdvisories(baseScan, headScan);
     const gating = fresh.filter((advisory) => isGating(advisory.group));
