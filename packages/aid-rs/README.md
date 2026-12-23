@@ -27,6 +27,8 @@ Rust crate for Agent Identity & Discovery (AID) parsing and generated constants.
 
 ## Install
 
+Requires Rust 1.88 or later.
+
 ```toml
 [dependencies]
 aid-rs = { path = "../aid-rs" }
@@ -71,6 +73,8 @@ async fn main() -> Result<(), aid_rs::AidError> {
 ```
 
 Discovery stays on the exact host you pass in. If you call `discover_with_options("app.team.example.com", ...)`, the client does not implicitly retry `_agent.team.example.com` or `_agent.example.com`.
+
+International domain names are converted to their ASCII form (`xn--...`). A name that IDNA rejects is looked up exactly as typed, never as a different domain.
 
 ### Parse TXT records
 
@@ -146,6 +150,11 @@ See the Identity & PKA reference for exact v2 requirements and legacy v1 compati
 ## Errors
 
 See `packages/docs/specification.md` for standard error codes (1000–1005).
+
+DNS lookups map to them as follows:
+
+- `ERR_NO_RECORD`: the name does not exist, or it has no AID record.
+- `ERR_DNS_LOOKUP_FAILED`: the lookup itself failed. This includes timeouts and error responses such as SERVFAIL and REFUSED, which older versions reported as `ERR_NO_RECORD`.
 
 ## Development
 

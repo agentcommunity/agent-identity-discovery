@@ -119,8 +119,8 @@
     },
     {
       "path": "quickstart/quickstart_go.md",
-      "bytes": 2593,
-      "sha256": "9916420d8ccf5750e12ed213421ea11df425e07ae534098d4b40077452f87753"
+      "bytes": 2621,
+      "sha256": "9b35c9e91f2a162c7f1b9f5bec7d83f76f039cb686490a2345be0dbdc9082573"
     },
     {
       "path": "quickstart/quickstart_java.md",
@@ -144,8 +144,8 @@
     },
     {
       "path": "quickstart/quickstart_rust.md",
-      "bytes": 2631,
-      "sha256": "8ccdcbc15d771a9dd2ae858c83697340fee9d9d80037ea9fa7b27f940766863d"
+      "bytes": 2661,
+      "sha256": "52ea069801f61fd983d1d97f26d530d5286026d234bbbbc257502aafd05ed836"
     },
     {
       "path": "quickstart/quickstart_ts.md",
@@ -163,5 +163,5 @@
       "sha256": "b408f211315546130b69cd3939ccbc2f4697a356acaea25864dab21041691cc1"
     }
   ],
-  "aggregateSha256": "a2efd7f7d9d42a25d9b328a850bcacfb2e2799cf80d89872a2941da08cd786a7"
+  "aggregateSha256": "0455ab7e272213bdd7ebe650d792e6df17d44364a01299bcaba479f646b84b90"
 }

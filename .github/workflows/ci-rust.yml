@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -51,3 +54,10 @@ jobs:
       - name: Test (Rust, handshake feature)
         working-directory: packages/aid-rs
         run: cargo test --locked --features handshake
+
+      - name: Build (minimum supported Rust)
+        working-directory: packages/aid-rs
+        run: |
+          msrv="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)"
+          rustup toolchain install "$msrv" --profile minimal
+          cargo "+$msrv" build --locked

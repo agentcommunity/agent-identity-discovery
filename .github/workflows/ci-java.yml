@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -36,9 +39,7 @@ jobs:
           curl -I --max-time 10 https://services.gradle.org/distributions/ || true
 
       - name: Build & Test (Gradle Wrapper)
-        env:
-          AID_RUN_INTEGRATION: '1'
-        run: ./gradlew --no-daemon :aid-java:test --tests '*HandshakeTest*' --info --stacktrace
+        run: ./gradlew --no-daemon :aid-java:test --info --stacktrace
 
       - name: Upload test report
         if: always()

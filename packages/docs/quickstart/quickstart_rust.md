@@ -8,6 +8,8 @@ icon: material/language-rust
 
 ## Install
 
+Requires Rust 1.88 or later.
+
 Add the crate to your `Cargo.toml` (path example for a workspace checkout):
 
 ```toml

@@ -5,7 +5,7 @@
     "access": "restricted"
   },
   "version": "0.0.0",
-  "description": "End-to-End tests for live showcase AID records",
+  "description": "Loopback end-to-end tests for AID discovery and PKA",
   "license": "MIT",
   "author": "Agent Community",
   "repository": {
@@ -17,7 +17,7 @@
     "node": ">=18.17"
   },
   "scripts": {
-    "e2e": "tsx src/e2e.ts",
+    "e2e": "tsx src/pka_e2e.ts",
     "e2e:pka": "tsx src/pka_e2e.ts",
     "clean": "rimraf dist"
   },

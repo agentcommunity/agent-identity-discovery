@@ -55,10 +55,14 @@ Top level
 ```bash
 pnpm build
 pnpm test
-pnpm e2e
+pnpm e2e               # loopback only, no live domains
 pnpm test:parity       # TS + Go + Python parity suite
 pnpm docs:verify       # required when docs or docs-exported content changes
+pnpm test:scripts      # repo scripts and workflow rules
+pnpm live:check        # real DNS and endpoints; scheduled, never a required check
 ```
+
+Read `.github/CI.md` before you add or change a check, a workflow or a dependency exception.
 
 Per SDK
 

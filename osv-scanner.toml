@@ -1,0 +1,13 @@
+# Dependency policy exceptions, read by scripts/dependency-policy.mjs and OSV-Scanner.
+#
+# An advisory gates a pull request when its CVSS is 7.0 or higher, or when it has no
+# score. To accept one for a while, add an entry like this. All three keys are
+# required, and ignoreUntil may be at most 90 days from the day the change is checked:
+#
+# [[IgnoredVulns]]
+# id = "GHSA-xxxx-xxxx-xxxx"
+# ignoreUntil = 2027-01-31
+# reason = "No fixed version yet; the vulnerable code path is not used."
+#
+# The pull request gate prints every exception, and marks the ones this change adds.
+# Only [[IgnoredVulns]] is accepted; any other table or key fails the gate.

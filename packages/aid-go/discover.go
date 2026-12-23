@@ -53,7 +53,11 @@ func classifyLookupError(err error) *AidError {
 // DiscoverWithOptions performs discovery with protocol-specific DNS flow and well-known controls.
 func DiscoverWithOptions(domain string, timeout time.Duration, opts DiscoveryOptions) (DiscoveryResult, error) {
 	// IDN → A-label
-	alabel, _ := idna.ToASCII(domain)
+	alabel, err := idna.ToASCII(domain)
+	if err != nil {
+		// ToASCII also returns a converted name here, which can be a different domain.
+		alabel = domain
+	}
 
 	// Helper to resolve a specific FQDN
 	resolve := func(fqdn string) (DiscoveryResult, error) {

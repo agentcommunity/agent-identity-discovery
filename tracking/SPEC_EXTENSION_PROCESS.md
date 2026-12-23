@@ -107,7 +107,8 @@ Regardless of the specific changes being made, all spec extensions must:
   - .NET (dotnet test)
   - Java (gradle test)
 - **Parity suite**: Run `pnpm test:parity` to verify TS/Py/Go implementations behave identically
-- **E2E tests**: Update and verify against live showcase domains
+- **E2E tests**: Update and run `pnpm e2e` (local servers only)
+- **Live checks**: Run `pnpm live:check` against the live showcase domains after their records are published
 - **SBOM generation**: Ensure CycloneDX SBOM is generated and uploaded
 - **Security scanning**: All security checks must pass
 
@@ -203,7 +204,8 @@ If a spec change causes issues after release:
 - [ ] Security review completed for changes with security implications
 - [ ] Multi-language implementations updated (TS first, then Py/Go mirrors)
 - [ ] All language test suites pass (including parity tests)
-- [ ] E2E tests pass against live showcase domains
+- [ ] E2E tests pass (`pnpm e2e`, local servers only)
+- [ ] Live checks pass once showcase records are published (`pnpm live:check`)
 - [ ] Documentation updated (`packages/docs/specification.md`, `versioning.md`)
 - [ ] Breaking change analysis completed with migration path
 - [ ] Changeset added with appropriate semver bumps for all affected packages
