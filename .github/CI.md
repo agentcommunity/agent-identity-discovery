@@ -67,6 +67,8 @@ The scan does **not** see everything:
 
 Dependabot still proposes weekly updates for all three.
 
+Dependabot alerts are a second, separate signal: GitHub raises them in the Security tab, and they never block a pull request.
+
 ### Add an exception
 
 Do this only when you cannot upgrade. Add an entry to `osv-scanner.toml`:
