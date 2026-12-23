@@ -64,8 +64,9 @@ The scan does **not** see everything:
 - Python: there is no lockfile, so its dependencies are not scanned.
 - Java: it is scanned only through `packages/aid-java/gradle.lockfile`. Without that file it is not scanned.
 - .NET: only the packages named in the `.csproj` files are scanned, not the packages those pull in.
+- Go standard library: advisories against the Go toolchain itself are not reported, only those against modules in `go.mod`. Run `govulncheck ./...` in `packages/aid-go` to see them.
 
-Dependabot still proposes weekly updates for all three.
+Dependabot still proposes weekly updates for Python, Java and .NET.
 
 ### Add an exception
 
