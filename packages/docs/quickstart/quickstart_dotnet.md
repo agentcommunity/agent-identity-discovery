@@ -14,7 +14,7 @@ icon: material/language-csharp
 using AidDiscovery;
 
 var result = await Discovery.DiscoverAsync(
-  domain: "supabase.agentcommunity.org",
+  domain: "simple.agentcommunity.org",
   new DiscoveryOptions {
     Timeout = TimeSpan.FromSeconds(5),
     WellKnownFallback = true,

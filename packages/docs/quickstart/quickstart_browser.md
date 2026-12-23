@@ -19,7 +19,7 @@ pnpm add @agentcommunity/aid
 ```ts
 import { discover } from '@agentcommunity/aid/browser';
 
-const { record, ttl } = await discover('supabase.agentcommunity.org');
+const { record, ttl } = await discover('simple.agentcommunity.org');
 console.log(record.proto, record.uri, ttl);
 ```
 

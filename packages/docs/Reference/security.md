@@ -59,7 +59,7 @@ DNSSEC cryptographically signs DNS records, preventing tampering between the aut
 
 **For providers:**
 
-- Enable DNSSEC signing on your zone. Most managed DNS providers (Cloudflare, Vercel, Route 53) offer one-click activation.
+- Enable DNSSEC signing on your zone. Many managed DNS providers support it. Check your provider's documentation.
 - Verify signing is active: `dig +dnssec TXT _agent.yourdomain.com` should return `RRSIG` records.
 
 **For clients:**

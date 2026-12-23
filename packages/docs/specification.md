@@ -26,7 +26,7 @@ _Minimal, DNS-first agent bootstrap standard_
 
 Agent Identity & Discovery (AID) answers one question: **"Given a domain, where is the agent and which protocol should I speak?"** It does so with a DNS TXT record at the well-known base name `_agent.<domain>`.
 
-AID is an intentionally minimal discovery layer. After a client uses AID to find the correct endpoint or package, richer protocols such as the Model Context Protocol (MCP), Agent-to-Agent Protocol (A2A), OpenAPI, OAuth, or auth.md take over for communication, capability negotiation, authentication, and authorization.
+AID is an intentionally minimal discovery layer. After a client uses AID to find the correct endpoint or package, richer protocols such as the Model Context Protocol (MCP), Agent-to-Agent Protocol (A2A), OpenAPI, or OAuth take over for communication, capability negotiation, authentication, and authorization.
 
 AID v2 is the current default wire format. The `aid2` record keeps DNS-first discovery, makes the base `_agent.<domain>` lookup canonical, and updates endpoint proof so the DNS key is an Ed25519 JWK `x` value with an RFC 7638 derived key identifier. Legacy `aid1` remains a compatibility format for clients that need to read older records.
 
@@ -112,7 +112,7 @@ _agent.example.com. 300 IN TXT "v=aid2;p=websocket;u=wss://agent.example.com/ses
 **Local agent via Docker:**
 
 ```text
-_agent.grafana.com. 300 IN TXT "v=aid2;u=docker:grafana/mcp:latest;p=local;a=pat;s=Run Grafana agent locally"
+_agent.example.com. 300 IN TXT "v=aid2;u=docker:example/agent:latest;p=local;a=pat;s=Run example agent locally"
 ```
 
 **Legacy compatibility during migration:**
@@ -283,7 +283,7 @@ AID v2 core does not define DNS-level cryptographic key rotation.
 The core record says:
 
 ```text
-_agent.acme.com TXT "v=aid2;p=mcp;u=https://agent.acme.com/mcp;k=<current-key>"
+_agent.example.com TXT "v=aid2;p=mcp;u=https://agent.example.com/mcp;k=<current-key>"
 ```
 
 That means:
@@ -306,8 +306,8 @@ If the key changes, the key changed. Clients with previous state decide whether 
 This shape is not valid in v2 core:
 
 ```dns
-_agent.acme.com. 300 IN TXT "v=aid2;p=mcp;u=https://agent.acme.com/mcp;k=<old-key>"
-_agent.acme.com. 300 IN TXT "v=aid2;p=mcp;u=https://agent.acme.com/mcp;k=<new-key>"
+_agent.example.com. 300 IN TXT "v=aid2;p=mcp;u=https://agent.example.com/mcp;k=<old-key>"
+_agent.example.com. 300 IN TXT "v=aid2;p=mcp;u=https://agent.example.com/mcp;k=<new-key>"
 ```
 
 It changes the model from:
@@ -460,7 +460,7 @@ The base v2 PKA response signature covers:
 
 `@method`, `@target-uri`, and `@authority` are request-derived components and therefore use `;req`. `@status` is response-derived and does not use `;req`. The domain-binding profile in Appendix B.7 extends this base covered set with `"aid-domain";req`; the tag remains `aid-pka-v2`.
 
-`@status` signs the status actually returned. PKA does not require status `200`. A signed `401` can still prove endpoint authenticity before the OAuth/auth.md handoff continues.
+`@status` signs the status actually returned. PKA does not require status `200`. A signed `401` can still prove endpoint authenticity before the authentication handoff continues.
 
 ### **B.5. URI, Authority, And Redirects**
 
@@ -556,15 +556,15 @@ AID does not become Web Bot Auth. WBA signs automated client requests to origins
 
 Operators may reuse key material across AID and WBA if their threat model allows it, but AID does not recommend reuse. Reuse shares blast radius between endpoint proof and request-signing.
 
-### **D.2. auth.md And OAuth**
+### **D.2. OAuth**
 
-AID can support auth.md without adding auth.md-specific fields to core:
+AID can point clients to an endpoint protected by OAuth. The OAuth flow itself stays outside core:
 
 1. AID resolves a domain to `u` and `p`.
 2. If `k` is present, PKA verifies the endpoint.
-3. The client follows the endpoint/protocol/OAuth layer, including RFC 9728 Protected Resource Metadata, RFC 8414 Authorization Server Metadata, and auth.md `agent_auth` flows where present.
+3. The client follows the endpoint/protocol/OAuth layer, including RFC 9728 Protected Resource Metadata and RFC 8414 Authorization Server Metadata where present.
 
-AID does not specify ID-JAG `aud`, provider trust lists, registration payloads, scopes, credential types, revocation, or auth.md metadata registries.
+AID does not specify ID-JAG `aud`, provider trust lists, registration payloads, scopes, credential types, revocation, or metadata registries.
 
 ### **D.3. SPIFFE And WIMSE**
 

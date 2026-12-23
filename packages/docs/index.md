@@ -31,11 +31,11 @@ AID gives clients a stable starting point without creating a central registry.
 
 !!! user "For Users: It Just Works - no setup wizard, no MCP copy-pasting."
 
-    You want to connect your Notion to a new AI assistant. You type `notion.so`. The connection happens automatically. Your experience is instant.
+    You want to connect your notes app to a new AI assistant. You type the app's domain, such as `example.com`. The assistant finds the endpoint and starts the connection.
 
 !!! agent "For Agents: Autonomous Discovery - a standard first hop for interoperability"
 
-    As an autonomous agent, you're tasked with analyzing a dataset stored in a Supabase project. You don't need a hard-coded endpoint. You can discover the `supabase.com` agent endpoint, then continue into the protocol and auth layer.
+    As an autonomous agent, you're tasked with analyzing a dataset stored in a hosted database. You don't need a hard-coded endpoint. You can discover the `example.com` agent endpoint, then continue into the protocol and auth layer.
 
 ---
 
@@ -43,8 +43,8 @@ AID gives clients a stable starting point without creating a central registry.
 
 The entire mechanism is a single DNS lookup. It's simple, decentralized, and built on infrastructure that has powered the internet for decades.
 
-1.  **Publish:** A provider (e.g., `supabase.com`) adds one `TXT` record to their DNS at a standard location: `_agent.supabase.com`.
-2.  **Discover:** A client, given `supabase.com`, makes a single DNS query for the `TXT` record at that address.
+1.  **Publish:** A provider (e.g., `example.com`) adds one `TXT` record to their DNS at a standard location: `_agent.example.com`.
+2.  **Discover:** A client, given `example.com`, makes a single DNS query for the `TXT` record at that address.
 3.  **Connect:** The record contains the agent's `uri`. The client uses it to connect directly.
 4.  **Verify:** If a public key (`k`) is present, the client performs PKA endpoint proof before trusting the endpoint. (Optional)
 
@@ -52,8 +52,8 @@ The entire mechanism is a single DNS lookup. It's simple, decentralized, and bui
 
 ```mermaid
 flowchart LR
-    A[Agent/User] --> B[Discover supabase.com]
-    B --> C{DNS TXT at<br>_agent.supabase.com}
+    A[Agent/User] --> B[Discover example.com]
+    B --> C{DNS TXT at<br>_agent.example.com}
     C --> D[Connect via URI]
     D --> E{PKA Key Present?}
     E -->|Yes| F[Verify Identity] --> G[Use Agent]

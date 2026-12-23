@@ -43,7 +43,7 @@ use aid_rs::discover;
 
 #[tokio::main]
 async fn main() -> Result<(), aid_rs::AidError> {
-    let record = discover("supabase.agentcommunity.org", std::time::Duration::from_secs(2)).await?;
+    let record = discover("simple.agentcommunity.org", std::time::Duration::from_secs(2)).await?;
     println!("Found {} agent at {}", record.proto, record.uri);
     Ok(())
 }

@@ -179,12 +179,12 @@ import (
 )
 
 func main() {
-	record, ttl, err := aid.Discover("supabase.agentcommunity.org", 5*time.Second)
+	record, ttl, err := aid.Discover("simple.agentcommunity.org", 5*time.Second)
 	if err != nil {
 		log.Fatalf("AID Error: %v", err)
 	}
 	fmt.Printf("Found %s agent at %s (TTL: %d)\n", record.Proto, record.URI, ttl)
-    //=> Found mcp agent at https://api.supabase.com/mcp (TTL: 60)
+    //=> Found mcp agent at https://api.example.com/mcp (TTL: 60)
 }
 ```
 

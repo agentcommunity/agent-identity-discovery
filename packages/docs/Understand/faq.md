@@ -16,7 +16,7 @@ See the [Rationale](rationale.md) for the full design philosophy.
 
 ## Do I need DNSSEC?
 
-**Recommended but not required.** DNSSEC cryptographically signs your DNS records, preventing tampering in transit between your nameserver and the client's resolver. Most managed DNS providers (Cloudflare, Vercel, Route 53) offer one-click DNSSEC activation.
+**Recommended but not required.** DNSSEC cryptographically signs your DNS records, preventing tampering in transit between your nameserver and the client's resolver. Many managed DNS providers support DNSSEC. Check your provider's documentation.
 
 Without DNSSEC, AID still works — TLS protects the connection itself, and PKA (if enabled) proves the server's identity. DNSSEC adds a third layer of defense by protecting the DNS record that points to the server.
 

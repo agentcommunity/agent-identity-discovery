@@ -24,8 +24,8 @@
     },
     {
       "path": "Reference/pka.md",
-      "bytes": 9496,
-      "sha256": "aea358ea9778275d2a9ed8a13574d4d8597cb030ff06f53317240f3e698a39b7"
+      "bytes": 9494,
+      "sha256": "f1d3bfc31832c58dde070dfb37f61f9ddd4f99b8da944f53f23c86331ea0d4df"
     },
     {
       "path": "Reference/protocols.md",
@@ -34,8 +34,8 @@
     },
     {
       "path": "Reference/security.md",
-      "bytes": 12342,
-      "sha256": "0f891f44a2f8f45c5bcfafd886603d430dfebc3533f58e46ccfae25170b45bdc"
+      "bytes": 12332,
+      "sha256": "fcb0e49ebcd6843b93221eb51c5b20b29c5318a00cb9f4f0ff5b0ca175ec35eb"
     },
     {
       "path": "Reference/troubleshooting.md",
@@ -64,8 +64,8 @@
     },
     {
       "path": "Tooling/conformance.md",
-      "bytes": 2187,
-      "sha256": "5570c6c617451ab085178e980ab8b663250319fc504ffa20ace0a34e20b518ec"
+      "bytes": 1359,
+      "sha256": "92b49cc4c367accb78a039a5b690cf19101b5fe7857b7dc6f51bafb5ee1a4a68"
     },
     {
       "path": "Understand/after_discovery.md",
@@ -84,18 +84,18 @@
     },
     {
       "path": "Understand/faq.md",
-      "bytes": 6312,
-      "sha256": "5a3a687fdef682c0c9acedf079f70f6c9be12cc1d95bdc66464fcbcce3a52a5b"
+      "bytes": 6299,
+      "sha256": "e495e04a7d2cd65e616f16a118deef20b7b52cc53a15f26c42fc25658b003478"
     },
     {
       "path": "Understand/rationale.md",
-      "bytes": 14814,
-      "sha256": "599a515ee2f1c179d3538459626595141a6d18c97dbbe81f6aac836e3f540814"
+      "bytes": 14680,
+      "sha256": "047241765b4d3a60838901a9d55479f1886763af71f4826e4553cb13ef83306d"
     },
     {
       "path": "index.md",
-      "bytes": 5108,
-      "sha256": "1100e3af6a23f133f243b396e8fbe03c84130fc1eb9558c77ff48e4f7cc1dd5e"
+      "bytes": 5126,
+      "sha256": "c58e8efc353b6d9cce93d3282005ff6e4f2621abfa9b8f88b39f361eec53db8d"
     },
     {
       "path": "quickstart/index.md",
@@ -109,28 +109,28 @@
     },
     {
       "path": "quickstart/quickstart_browser.md",
-      "bytes": 1200,
-      "sha256": "a7336b3e8f152f366d12fab5cdcd3f2538f25e05e3c86a593de894b8624b13ba"
+      "bytes": 1198,
+      "sha256": "2ed22da6d3ebbaa1279ab8b3c1c71854e6607dfc6074fef1e3cc3537f4461d04"
     },
     {
       "path": "quickstart/quickstart_dotnet.md",
-      "bytes": 2193,
-      "sha256": "447354659dd0c477b934351fde8b0fdf045fd9a52e7e31e67d25ba47220f15bf"
+      "bytes": 2191,
+      "sha256": "f86279da7a85511ecac59c5ed34a1307c0333da18c877bd11f9ea26589ac4b79"
     },
     {
       "path": "quickstart/quickstart_go.md",
-      "bytes": 2623,
-      "sha256": "54f48342dc77a8178a74957935cb0b45453c787b1694b5cd05b93e6fb472a5a5"
+      "bytes": 2621,
+      "sha256": "9b35c9e91f2a162c7f1b9f5bec7d83f76f039cb686490a2345be0dbdc9082573"
     },
     {
       "path": "quickstart/quickstart_java.md",
-      "bytes": 2303,
-      "sha256": "104d29da53ba0bcf9a67be2150d9a6a36b2e4cc84567f4435ce379e48153b657"
+      "bytes": 2301,
+      "sha256": "13d2fa0935657e3c2d2fdf5bc0b1291da9b0ce41a031368640781e4113522fae"
     },
     {
       "path": "quickstart/quickstart_mcp.md",
-      "bytes": 3596,
-      "sha256": "a8982068a6c809c36e43c8cf1ffde3b084ab786a7b693899a66a0b31af56a46e"
+      "bytes": 3594,
+      "sha256": "e9db2f20b63f9f3cfbd2bb6cb382c280917c75a516b4d2f3bfdbbd10ff31248f"
     },
     {
       "path": "quickstart/quickstart_openapi.md",
@@ -139,23 +139,23 @@
     },
     {
       "path": "quickstart/quickstart_python.md",
-      "bytes": 1776,
-      "sha256": "40e5780de4bf398d894ff5e311da6b668b49d1483721d4bb27358b6466e39b12"
+      "bytes": 1774,
+      "sha256": "156ad03b0ff3263486c4bdbf2758087e66980bebb53a98beee7497b16d525871"
     },
     {
       "path": "quickstart/quickstart_rust.md",
-      "bytes": 2663,
-      "sha256": "bfda3bf50e3ecb40e8cb5598c3ef7d89c33e1d29fa269fb4429fae322f1bb2ec"
+      "bytes": 2661,
+      "sha256": "52ea069801f61fd983d1d97f26d530d5286026d234bbbbc257502aafd05ed836"
     },
     {
       "path": "quickstart/quickstart_ts.md",
-      "bytes": 2528,
-      "sha256": "b17b52931d86a46ed96b081d91a0324c416e3937f01e513418dd32d81fd57bc3"
+      "bytes": 2526,
+      "sha256": "1c6b481307d102bfc1c9655493301b5e5dff43ad17a26ca8cdf20d46ff63f044"
     },
     {
       "path": "specification.md",
-      "bytes": 37824,
-      "sha256": "cd5e8dac0a9dd588cbef8ac2c258d74e98455ee8382e3b4fb913408ac4e8978e"
+      "bytes": 37814,
+      "sha256": "ecf756ac7a028edae5d3da8b44a9e1b13b22ce651172045310d92edf7e81a36b"
     },
     {
       "path": "specification_v2_explained.md",
@@ -163,5 +163,5 @@
       "sha256": "b408f211315546130b69cd3939ccbc2f4697a356acaea25864dab21041691cc1"
     }
   ],
-  "aggregateSha256": "8b6af524813cf8a131025f7902f640516798350d2f2066622b9558c2deb2b677"
+  "aggregateSha256": "0455ab7e272213bdd7ebe650d792e6df17d44364a01299bcaba479f646b84b90"
 }

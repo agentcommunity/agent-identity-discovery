@@ -32,7 +32,7 @@ The minimalist design of AID delivers several key advantages:
 - **Ubiquitous and Immediate Deployability:** By using DNS TXT records, service providers can implement AID today without waiting for new infrastructure to be deployed. Client libraries can be built with standard DNS resolvers available in every major programming language. See [Why AID ships on TXT records](https://agentcommunity.org/blog/why-txt-records) for the deployment argument behind this choice.
 - **Unambiguous and Namespace-Safe Discovery:** The `_agent.<domain>` subdomain follows established conventions for service discovery ([RFC8552]), preventing collisions and keeping the root domain clean. The non-normative guidance for protocol-specific subdomains (e.g., `_agent._mcp.<domain>`) further demonstrates this flexibility.
 - **Human-Readable and Easily Debuggable:** The `key=value` format is simple to read and write. A developer can debug any AID record with a single command (`dig TXT _agent.example.com`) without needing special tools, which dramatically lowers the barrier to entry. The optional `p` alias for `proto` is a minor but thoughtful concession to brevity in this human-readable context.
-- **Superior User Experience via the `desc` Key:** The optional `desc` key is a small but critical feature. It allows a client to provide human-readable context _before_ a connection is made (e.g., "Connect to 'Google's AI Tools'?"), which builds user trust and clarity.
+- **Superior User Experience via the `desc` Key:** The optional `desc` key is a small but critical feature. It allows a client to provide human-readable context _before_ a connection is made (e.g., "Connect to 'Example AI Tools'?"), which builds user trust and clarity.
 - **Elegant Support for Local Execution:** The `proto=local` token and its associated `uri` schemes (`docker:`, `npx:`, etc.) provide a clever, manifest-free way to support local agents. This retains the essence of a powerful use case from earlier, more complex drafts of AID without the overhead of a JSON manifest. It keeps the protocol lean while enabling a crucial feature.
 - **Current v2 Path:** New records should use `v=aid2` as the default profile. v2 keeps DNS TXT deployability while tightening identity semantics around PKA, derived key identity, and base-first discovery behavior.
 
@@ -57,9 +57,9 @@ A successful standard is defined as much by the problems it _doesn't_ solve as b
 
 !!! note
 **Interoperability note:**  
- Some early MCP servers – notably Supabase’s TypeScript build – still rely on a Personal Access Token (`SUPABASE_ACCESS_TOKEN`) instead of the OAuth metadata flow mandated by MCP.  
- Clients can work around this by publishing `auth=pat` in their AID record and prompting the user for the PAT.  
- This workaround is temporary and _not_ part of the normative AID behaviour.
+ Some MCP servers use a Personal Access Token (PAT) instead of the OAuth metadata flow.  
+ Providers can signal this by publishing `auth=pat` in their AID record, so that clients can prompt the user for the PAT.  
+ The `auth` value is a hint. AID does not define how the token is issued or used.
 
 - **It is NOT a Rich Configuration Management System.**
   - **What it does:** AID provides a single URI.
@@ -71,7 +71,7 @@ A successful standard is defined as much by the problems it _doesn't_ solve as b
 - **Full `aid.json` Manifest:** While powerful for describing complex local and remote implementations, the manifest-based approach was deemed too burdensome for the core standard. It required providers to host and maintain a JSON file, and clients to implement a significantly more complex resolution and validation logic. The `proto=local` token captures much of the manifest's value with less complexity.
 - **DNS `SRV` or `HTTPS/SVCB` Records:** These are valuable service-discovery and service-binding mechanisms, and future AID profiles or adjacent discovery systems may use them. They are not the mandatory v2 baseline because AID optimizes for the smallest deployable first-contact hop: one compact TXT record that ordinary domain owners can publish and ordinary clients can query. TXT keeps experimentation and adoption cheap while the richer service-binding design space remains open.
 - **Centralized Registry:** A central "Agent Store" or registry was rejected as it violates the principle of decentralization, creates a single point of failure, and introduces a gatekeeper to the ecosystem. DNS is the world's most successful decentralized registry, and AID leverages it directly.
-- **Full Pkarr-style DHT Resolution:** We deeply admire the [Pkarr](https://pkarr.org/) project for its commitment to decentralized, censorship-resistant identity via a DHT. However, for AID's goal of creating a minimal, immediately deployable bootstrap layer, requiring clients to implement DHT lookups and interact with relays was deemed too high a barrier to entry. AID PKA uses compact Ed25519 key material but remains DNS-authority-rooted instead of key-address-rooted.
+- **Full Pkarr-style DHT Resolution:** [Pkarr](https://pkarr.org/) provides decentralized, censorship-resistant identity via a DHT. For AID's goal of creating a minimal, immediately deployable bootstrap layer, requiring clients to implement DHT lookups and interact with relays was deemed too high a barrier to entry. AID PKA uses compact Ed25519 key material but remains DNS-authority-rooted instead of key-address-rooted.
 - **DNS-First, with a Pragmatic `.well-known` Fallback**
   - **Why DNS is Primary:** DNS remains the superior tool for service discovery. It is faster, more efficient (a single UDP packet vs. a full TCP/TLS handshake), and allows for cryptographic verification of the record itself via DNSSEC.
   - **Why `.well-known` was Added:** We recognize that developers often do not control their domain's DNS records. Forcing them to file a ticket with an IT department creates friction. The `.well-known` fallback provides a crucial on-ramp, allowing a developer to implement AID by simply adding a file to their application's webroot, which is entirely within their control. This pragmatic choice drastically lowers the barrier to adoption.

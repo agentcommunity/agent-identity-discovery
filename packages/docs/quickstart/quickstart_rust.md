@@ -32,7 +32,7 @@ use std::time::Duration;
 
 #[tokio::main]
 async fn main() -> Result<(), aid_rs::AidError> {
-    let rec = discover("supabase.agentcommunity.org", Duration::from_secs(5)).await?;
+    let rec = discover("simple.agentcommunity.org", Duration::from_secs(5)).await?;
     println!("{} {}", rec.proto, rec.uri);
     Ok(())
 }
