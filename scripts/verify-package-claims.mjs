@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { devNull, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -15,6 +15,20 @@ const securityContact = 'security@agentcommunity.org';
 const securityPolicy = `${repository}/blob/main/SECURITY.md`;
 const productionDomain = 'agentcommunity.org';
 const expectedProductionUri = 'https://agentcommunity.org/mcp';
+// Hermetic discovery fixtures: nothing below talks to a real domain.
+const fixtureDomain = 'example.com';
+const expectedFixtureUri = `https://${fixtureDomain}/mcp`;
+const fixtureTxtRecord = `v=aid1;u=${expectedFixtureUri};p=mcp`;
+const loopbackServerSource = [
+  "import http from 'node:http';",
+  'const server = http.createServer((request, response) => {',
+  "  if (request.url !== '/.well-known/agent') return response.writeHead(404).end();",
+  '  const { port } = server.address();',
+  "  response.writeHead(200, { 'content-type': 'application/json' });",
+  "  response.end(JSON.stringify({ v: 'aid1', u: `http://127.0.0.1:${port}/mcp`, p: 'mcp' }));",
+  '});',
+  "server.listen(0, '127.0.0.1', () => console.log(server.address().port));",
+].join('\n');
 const npmPackages = ['aid', 'aid-engine', 'aid-doctor'];
 
 let cleaned = false;
@@ -161,9 +175,24 @@ function copyNpmPackageSources() {
   return copyPackageWorkspace({ checkout: repoRoot, temporaryRoot, packageNames: npmPackages });
 }
 
+let loopbackServer;
+
+// The server runs in a child process: the verifier itself blocks on execFileSync.
+function startLoopbackServer() {
+  return new Promise((resolvePort, reject) => {
+    loopbackServer = spawn(process.execPath, ['--input-type=module', '--eval', loopbackServerSource], {
+      stdio: ['ignore', 'pipe', 'inherit'],
+    });
+    loopbackServer.once('error', reject);
+    loopbackServer.once('exit', (code) => reject(new Error(`loopback server exited early with code ${code}`)));
+    loopbackServer.stdout.once('data', (chunk) => resolvePort(Number(String(chunk).trim())));
+  });
+}
+
 function cleanup() {
   if (cleaned) return;
   cleaned = true;
+  loopbackServer?.kill();
   rmSync(temporaryRoot, { recursive: true, force: true });
 }
 
@@ -199,7 +228,7 @@ function verifySourceClaims() {
   expect(webPackage.scripts.test === 'pnpm gen:content && vitest run', 'web test must generate its ignored content first');
 }
 
-function verifyArtifacts() {
+async function verifyArtifacts() {
   const npmOutput = join(temporaryRoot, 'npm');
   const pythonOutput = join(temporaryRoot, 'python');
   const pythonSource = join(temporaryRoot, 'python-source');
@@ -229,13 +258,20 @@ function verifyArtifacts() {
   const aidInstall = join(temporaryRoot, 'npm-aid');
   const doctorInstall = join(temporaryRoot, 'npm-doctor');
   run('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--prefix', aidInstall, aidArchive]);
-  run('node', [
+  const loopbackPort = await startLoopbackServer();
+  const loopbackDomain = `127.0.0.1:${loopbackPort}`;
+  const expectedLoopbackUri = `http://${loopbackDomain}/mcp`;
+  const allowLoopback = 'AID_ALLOW_INSECURE_WELL_KNOWN=1';
+  // `env` carries the flag because run() always rebuilds the child environment.
+  run('env', [
+    allowLoopback,
+    'node',
     '--input-type=module',
     '--eval',
-    `import { discover } from '@agentcommunity/aid'; const result = await discover('${productionDomain}'); if (!result.record?.uri) throw new Error('AID discovery returned no URI');`,
+    `import { discover } from '@agentcommunity/aid'; const result = await discover('${loopbackDomain}', { timeout: 800 }); if (result.record?.uri !== '${expectedLoopbackUri}') throw new Error('AID discovery returned ' + result.record?.uri);`,
   ], { cwd: aidInstall });
   run('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--prefix', doctorInstall, doctorArchive]);
-  run('node', ['node_modules/@agentcommunity/aid-doctor/dist/cli.js', 'check', productionDomain], { cwd: doctorInstall });
+  run('env', [allowLoopback, 'node', 'node_modules/@agentcommunity/aid-doctor/dist/cli.js', 'check', loopbackDomain, '--timeout', '800'], { cwd: doctorInstall });
 
   run('python3', ['-m', 'venv', pythonBuildEnvironment]);
   const buildPython = join(pythonBuildEnvironment, 'bin', 'python');
@@ -256,11 +292,18 @@ function verifyArtifacts() {
   run('python3', ['-m', 'venv', pythonInstallEnvironment]);
   const installPython = join(pythonInstallEnvironment, 'bin', 'python');
   run(installPython, ['-m', 'pip', '--isolated', 'install', '--disable-pip-version-check', wheel]);
-  const livePythonUri = capture(installPython, [
+  // The wheel's resolver is replaced by a fixed record, so no DNS query leaves the machine.
+  const pythonUri = capture(installPython, [
     '-c',
-    `from aid_py import discover; record, _ = discover('${productionDomain}'); print(record['uri'])`,
+    [
+      'import importlib',
+      "discover_module = importlib.import_module('aid_py.discover')",
+      `discover_module._query_txt_record = lambda fqdn, timeout: (['${fixtureTxtRecord}'], 300)`,
+      `record, _ = discover_module.discover('${fixtureDomain}')`,
+      "print(record['uri'])",
+    ].join('\n'),
   ]).trim();
-  expect(livePythonUri === expectedProductionUri, `Python discovery must return ${expectedProductionUri}, received ${livePythonUri}`);
+  expect(pythonUri === expectedFixtureUri, `Python discovery must return ${expectedFixtureUri}, received ${pythonUri}`);
 }
 
 process.on('SIGINT', () => {
@@ -275,7 +318,7 @@ process.on('SIGTERM', () => {
 try {
   prepareTemporaryConfig();
   verifySourceClaims();
-  verifyArtifacts();
+  await verifyArtifacts();
   console.log('Package claims and artifacts verified.');
 } finally {
   cleanup();

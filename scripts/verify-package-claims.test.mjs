@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
@@ -70,6 +70,51 @@ test('verifier preserves a prior aid build output while it verifies package clai
   });
   assert.equal(verification.status, 0, verification.stderr);
   assert.equal(hashTree(distDirectory), before);
+});
+
+test('verifier passes with agentcommunity.org blocked and never contacts it', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'aid-block-live-domain-'));
+  const preload = join(directory, 'block-live-domain.cjs');
+  const attempts = join(directory, 'attempts.log');
+  writeFileSync(
+    preload,
+    [
+      "const fs = require('node:fs');",
+      "const dns = require('node:dns');",
+      "const dgram = require('node:dgram');",
+      "const net = require('node:net');",
+      'const log = (kind, target) => fs.appendFileSync(process.env.BLOCK_LOG, `${kind} ${target}\\n`);',
+      'const blocked = (value) => /agentcommunity\\.org/i.test(String(value));',
+      'const lookup = dns.lookup;',
+      "dns.lookup = function (host, ...rest) { if (blocked(host)) { log('lookup', host); const cb = rest[rest.length - 1]; return cb(Object.assign(new Error('blocked'), { code: 'ENOTFOUND' })); } return lookup.call(this, host, ...rest); };",
+      'const send = dgram.Socket.prototype.send;',
+      "dgram.Socket.prototype.send = function (msg, ...rest) { if (blocked(Buffer.isBuffer(msg) ? msg.toString('latin1') : msg)) log('dns-query', 'agentcommunity.org'); return send.call(this, msg, ...rest); };",
+      'const connect = net.Socket.prototype.connect;',
+      "net.Socket.prototype.connect = function (...args) { const o = args[0]; if (o && blocked(o.host)) { log('connect', o.host); throw new Error('blocked'); } return connect.apply(this, args); };",
+      'const realFetch = globalThis.fetch;',
+      "globalThis.fetch = function (input, ...rest) { const url = typeof input === 'string' ? input : input.url ?? String(input); if (blocked(url)) { log('fetch', url); return Promise.reject(new Error('blocked')); } return realFetch.call(this, input, ...rest); };",
+    ].join('\n'),
+  );
+  try {
+    const verification = spawnSync('node', ['scripts/verify-package-claims.mjs'], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      env: { ...process.env, NODE_OPTIONS: `--require ${preload}`, BLOCK_LOG: attempts },
+    });
+    assert.equal(verification.status, 0, verification.stderr);
+    assert.equal(existsSync(attempts) ? readFileSync(attempts, 'utf8') : '', '');
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('verifier passes no agentcommunity.org domain to any discover or check call', () => {
+  assert.doesNotMatch(verifier, /discover\([^)]*productionDomain/);
+  assert.doesNotMatch(verifier, /'check',\s*productionDomain/);
+  assert.doesNotMatch(verifier, /discover\(['"`][^'"`]*agentcommunity\.org/);
+  assert.match(verifier, /AID_ALLOW_INSECURE_WELL_KNOWN=1/);
+  assert.match(verifier, /importlib\.import_module\('aid_py\.discover'\)/);
+  assert.match(verifier, /_query_txt_record = /);
 });
 
 test('reads the exact wheel license bytes from each supported setuptools layout', () => {
