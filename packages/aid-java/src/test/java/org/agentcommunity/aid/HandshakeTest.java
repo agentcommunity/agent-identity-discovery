@@ -24,6 +24,8 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 
@@ -75,7 +77,7 @@ public class HandshakeTest {
 
   @Test
   void rawHttpServerSurfacesHandlerExceptionsAndServesManyConnections() throws Exception {
-    java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+    AtomicInteger calls = new AtomicInteger();
     try (RawHttpServer server =
         RawHttpServer.start(
             req -> {
@@ -87,6 +89,8 @@ public class HandshakeTest {
           HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + "/")).GET().build();
       assertEquals(500, client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode());
       assertEquals(200, client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode());
+      assertEquals(1, server.handlerFailures().size());
+      assertEquals("boom", server.handlerFailures().get(0).getMessage());
     }
   }
 
@@ -98,8 +102,8 @@ public class HandshakeTest {
     byte[] seed = Base64.getDecoder().decode(vector.get("key").get("seed_b64").asText());
     String pka = "z" + base58Encode(ed25519PublicKeyFromSeed(seed));
     String kid = vector.get("record").get("i").asText();
-    java.util.concurrent.atomic.AtomicReference<String> requestDate = new java.util.concurrent.atomic.AtomicReference<>();
-    java.util.concurrent.atomic.AtomicReference<String> sentDate = new java.util.concurrent.atomic.AtomicReference<>();
+    AtomicReference<String> requestDate = new AtomicReference<>();
+    AtomicReference<String> sentDate = new AtomicReference<>();
     try (RawHttpServer server =
         RawHttpServer.start(
             req -> {

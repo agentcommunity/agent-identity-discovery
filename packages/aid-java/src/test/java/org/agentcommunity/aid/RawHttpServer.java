@@ -46,6 +46,7 @@ final class RawHttpServer implements AutoCloseable {
   private final ExecutorService workers;
   private final Set<Socket> open = ConcurrentHashMap.newKeySet();
   private final Thread acceptor;
+  private final java.util.List<Throwable> failures = new java.util.concurrent.CopyOnWriteArrayList<>();
   private volatile boolean closed;
 
   private RawHttpServer(ServerSocket serverSocket, Function<Request, Response> handler) {
@@ -67,6 +68,11 @@ final class RawHttpServer implements AutoCloseable {
     RawHttpServer server = new RawHttpServer(socket, handler);
     server.acceptor.start();
     return server;
+  }
+
+  /** Exceptions thrown by the handler so far; each one was also answered with a 500 and printed. */
+  java.util.List<Throwable> handlerFailures() {
+    return failures;
   }
 
   int port() {
@@ -93,12 +99,15 @@ final class RawHttpServer implements AutoCloseable {
   private void serve(Socket client) {
     try (client) {
       client.setSoTimeout(READ_TIMEOUT_MS);
-      Request request = readRequest(client.getInputStream());
+      Request request = readRequest(new java.io.BufferedInputStream(client.getInputStream()));
       Response response;
       try {
         response = handler.apply(request);
         if (response == null) throw new IllegalStateException("handler returned null");
       } catch (Throwable t) {
+        failures.add(t);
+        System.err.println("RawHttpServer handler failed, answering 500: " + t);
+        t.printStackTrace();
         response = new Response(500, Map.of());
       }
       write(client.getOutputStream(), response);
