@@ -6,17 +6,34 @@ use hickory_resolver::config::{ResolverConfig, ResolverOpts};
 use hickory_resolver::lookup::Lookup;
 use hickory_resolver::net::runtime::TokioRuntimeProvider;
 use hickory_resolver::net::NetError;
-use hickory_resolver::proto::rr::RData;
+use hickory_resolver::proto::rr::domain::usage::ONION;
+use hickory_resolver::proto::rr::{Name, RData};
 use hickory_resolver::system_conf::read_system_conf;
 use hickory_resolver::TokioResolver;
+use tokio::task::JoinSet;
 
 use crate::errors::AidError;
 
-/// The operating system's name servers, asked together first and then one by one.
+/// How many name servers are asked at the same time.
+const CONCURRENT_SERVERS: usize = 2;
+
+/// The operating system's name servers and search list.
+///
+/// Each server has its own resolver because a shared pool returns the first empty answer
+/// or REFUSED, and lets a silent server hide another server's NXDOMAIN.
 pub(crate) struct SystemResolver {
-    pool: TokioResolver,
-    /// One resolver per name server; empty unless several are configured.
     servers: Vec<TokioResolver>,
+    suffixes: Vec<Name>,
+    ndots: usize,
+    attempts: usize,
+}
+
+/// A failed lookup.
+#[derive(Debug)]
+pub(crate) struct LookupError {
+    pub(crate) error: AidError,
+    /// A name server replied, so DNS works and asking for another name makes sense.
+    pub(crate) answered: bool,
 }
 
 impl SystemResolver {
@@ -27,32 +44,26 @@ impl SystemResolver {
             .map_err(|e| AidError::new("ERR_DNS_LOOKUP_FAILED", e.to_string()))
     }
 
-    fn new(mut config: ResolverConfig, options: ResolverOpts) -> Result<Self, NetError> {
-        let build = |config: ResolverConfig| {
-            TokioResolver::builder_with_config(config, TokioRuntimeProvider::default())
+    fn new(config: ResolverConfig, mut options: ResolverOpts) -> Result<Self, NetError> {
+        // Retries happen in `ask_servers`, after every server had its turn.
+        let attempts = std::mem::take(&mut options.attempts);
+        let servers = config
+            .name_servers
+            .into_iter()
+            .map(|server| {
+                TokioResolver::builder_with_config(
+                    ResolverConfig::from_parts(None, vec![], vec![server]),
+                    TokioRuntimeProvider::default(),
+                )
                 .with_options(options.clone())
                 .build()
-        };
-        for server in &mut config.name_servers {
-            // NXDOMAIN from one server must not hide a record another one has.
-            server.trust_negative_responses = false;
-        }
-        let servers = if config.name_servers.len() > 1 {
-            config
-                .name_servers
-                .iter()
-                .map(|server| {
-                    let mut single = config.clone();
-                    single.name_servers = vec![server.clone()];
-                    build(single)
-                })
-                .collect::<Result<_, _>>()?
-        } else {
-            Vec::new()
-        };
+            })
+            .collect::<Result<_, _>>()?;
         Ok(Self {
-            pool: build(config)?,
             servers,
+            suffixes: config.domain.into_iter().chain(config.search).collect(),
+            ndots: options.ndots,
+            attempts,
         })
     }
 
@@ -61,19 +72,14 @@ impl SystemResolver {
         &self,
         name: &str,
         timeout: Duration,
-    ) -> Result<Vec<String>, AidError> {
-        let lookup = tokio::time::timeout(timeout, self.lookup(name))
-            .await
-            .map_err(|_| AidError::new("ERR_DNS_LOOKUP_FAILED", "DNS query timeout"))?
-            .map_err(|e| {
-                // NXDOMAIN and empty answers. SERVFAIL, REFUSED and the like are failures.
-                let code = if e.is_no_records_found() {
-                    "ERR_NO_RECORD"
-                } else {
-                    "ERR_DNS_LOOKUP_FAILED"
-                };
-                AidError::new(code, e.to_string())
-            })?;
+    ) -> Result<Vec<String>, LookupError> {
+        let mut failure = None;
+        let lookup = match tokio::time::timeout(timeout, self.lookup(name, &mut failure)).await {
+            Ok(Some(lookup)) => lookup,
+            Ok(None) => return Err(lookup_error(failure.unwrap_or(NetError::NoConnections))),
+            // Out of time while waiting for one server, but another one did answer.
+            Err(_) => return Err(lookup_error(failure.unwrap_or(NetError::Timeout))),
+        };
         Ok(lookup
             .answers()
             .iter()
@@ -89,21 +95,103 @@ impl SystemResolver {
             .collect())
     }
 
-    /// The pool stops at the first empty answer or REFUSED, even when another configured
-    /// server (split DNS) has the record, so ask the others before giving up.
-    async fn lookup(&self, name: &str) -> Result<Lookup, NetError> {
-        let mut error = match self.pool.txt_lookup(name).await {
-            Err(e @ NetError::Dns(_)) => e,
-            result => return result,
+    /// Try `name` and its search-list variants, each on every server. `failure` is only
+    /// about `name` itself: a variant can add a record but says nothing about the name.
+    async fn lookup(&self, name: &str, failure: &mut Option<NetError>) -> Option<Lookup> {
+        let name = match Name::from_utf8(name) {
+            Ok(name) => name,
+            Err(e) => {
+                *failure = Some(e.into());
+                return None;
+            }
         };
-        for server in &self.servers {
-            match server.txt_lookup(name).await {
-                Ok(lookup) => return Ok(lookup),
-                Err(e) if e.is_no_records_found() => error = e,
-                Err(_) => {}
+        let mut absolute = name.clone();
+        absolute.set_fqdn(true);
+        let mut names = Vec::new();
+        if !name.is_fqdn() && !ONION.zone_of(&name) {
+            for suffix in &self.suffixes {
+                match name.clone().append_domain(suffix) {
+                    Ok(variant) if variant != absolute && !names.contains(&variant) => {
+                        names.push(variant);
+                    }
+                    _ => {}
+                }
             }
         }
-        Err(error)
+        let position = if usize::from(name.num_labels()) > self.ndots {
+            0
+        } else {
+            names.len()
+        };
+        names.insert(position, absolute);
+
+        for (index, name) in names.iter().enumerate() {
+            let mut variant_failure = None;
+            let failure = if index == position {
+                &mut *failure
+            } else {
+                &mut variant_failure
+            };
+            let lookup = self.ask_servers(name, failure).await;
+            if lookup.is_some() {
+                return lookup;
+            }
+        }
+        None
+    }
+
+    /// Ask every server for one absolute name. Without a record, `failure` holds the most
+    /// telling error so far, also when the caller gives up early.
+    async fn ask_servers(&self, name: &Name, failure: &mut Option<NetError>) -> Option<Lookup> {
+        for _ in 0..=self.attempts {
+            for batch in self.servers.chunks(CONCURRENT_SERVERS) {
+                let mut queries = JoinSet::new();
+                for server in batch {
+                    let (server, name) = (server.clone(), name.clone());
+                    queries.spawn(async move { server.txt_lookup(name).await });
+                }
+                while let Some(Ok(result)) = queries.join_next().await {
+                    match result {
+                        Ok(lookup) => return Some(lookup),
+                        Err(e) if failure.as_ref().is_none_or(|f| rank(&e) > rank(f)) => {
+                            *failure = Some(e);
+                        }
+                        Err(_) => {}
+                    }
+                }
+            }
+            // Only silence is worth another round.
+            if failure.as_ref().is_some_and(|f| rank(f) > 0) {
+                break;
+            }
+        }
+        None
+    }
+}
+
+/// "No such record" outranks an error response, which outranks no response.
+fn rank(error: &NetError) -> u8 {
+    match error {
+        e if e.is_no_records_found() => 2,
+        NetError::Dns(_) => 1,
+        _ => 0,
+    }
+}
+
+fn lookup_error(error: NetError) -> LookupError {
+    let message = match error {
+        NetError::Timeout => "DNS query timeout".to_string(),
+        _ => error.to_string(),
+    };
+    // NXDOMAIN and empty answers. SERVFAIL, REFUSED and the like are failures.
+    let code = if error.is_no_records_found() {
+        "ERR_NO_RECORD"
+    } else {
+        "ERR_DNS_LOOKUP_FAILED"
+    };
+    LookupError {
+        error: AidError::new(code, message),
+        answered: rank(&error) > 0,
     }
 }
 
@@ -122,7 +210,7 @@ fn allow_no_servers(config: Result<SystemConfig, NetError>) -> Result<SystemConf
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use hickory_resolver::config::NameServerConfig;
     use std::io::{Read, Write};
@@ -133,7 +221,7 @@ mod tests {
     const RECORD: &str = "v=aid2;u=https://example.com/mcp;p=mcp";
 
     #[derive(Clone, Copy, Debug)]
-    enum Reply {
+    pub(crate) enum Reply {
         /// Response code with no answers.
         Code(u8),
         /// One TXT record split into two character-strings.
@@ -146,12 +234,12 @@ mod tests {
         Silent,
     }
 
-    const NOERROR: u8 = 0;
+    pub(crate) const NOERROR: u8 = 0;
     const FORMERR: u8 = 1;
-    const SERVFAIL: u8 = 2;
-    const NXDOMAIN: u8 = 3;
+    pub(crate) const SERVFAIL: u8 = 2;
+    pub(crate) const NXDOMAIN: u8 = 3;
     const NOTIMP: u8 = 4;
-    const REFUSED: u8 = 5;
+    pub(crate) const REFUSED: u8 = 5;
 
     fn response(query: &[u8], rcode: u8, answer: bool, truncated: bool) -> Vec<u8> {
         // The question follows the 12-byte header: labels, a zero byte, type and class.
@@ -172,8 +260,9 @@ mod tests {
         out
     }
 
-    /// Start a loopback DNS server on one port for UDP and TCP.
-    fn spawn_dns(reply: Reply) -> SocketAddr {
+    /// Start a loopback DNS server on one port for UDP and TCP. `_agent._mcp.` names get the
+    /// first reply, all others the second.
+    fn spawn_dns((protocol, base): (Reply, Reply)) -> SocketAddr {
         let (udp, tcp) = loop {
             let tcp = TcpListener::bind("127.0.0.1:0").unwrap();
             if let Ok(udp) = UdpSocket::bind(tcp.local_addr().unwrap()) {
@@ -185,7 +274,8 @@ mod tests {
             let mut buf = [0u8; 1500];
             while let Ok((len, peer)) = udp.recv_from(&mut buf) {
                 let query = &buf[..len];
-                let out = match reply {
+                let is_protocol = query.windows(5).any(|label| label == b"\x04_mcp");
+                let out = match if is_protocol { protocol } else { base } {
                     Reply::Code(code) => response(query, code, false, false),
                     Reply::Txt => response(query, NOERROR, true, false),
                     Reply::SlowTxt => {
@@ -216,11 +306,17 @@ mod tests {
         addr
     }
 
-    fn resolver_for(replies: &[Reply]) -> SystemResolver {
-        let servers = replies
+    const SERVER_TIMEOUT: Duration = Duration::from_secs(2);
+
+    pub(crate) fn resolver_by_name(servers: &[(Reply, Reply)]) -> SystemResolver {
+        resolver_with_search(servers, vec![])
+    }
+
+    fn resolver_with_search(servers: &[(Reply, Reply)], search: Vec<Name>) -> SystemResolver {
+        let servers = servers
             .iter()
-            .map(|reply| {
-                let addr = spawn_dns(*reply);
+            .map(|replies| {
+                let addr = spawn_dns(*replies);
                 let mut server = NameServerConfig::udp_and_tcp(addr.ip());
                 for connection in &mut server.connections {
                     connection.port = addr.port();
@@ -229,15 +325,97 @@ mod tests {
             })
             .collect();
         let mut options = ResolverOpts::default();
-        options.timeout = Duration::from_secs(1);
-        SystemResolver::new(ResolverConfig::from_parts(None, vec![], servers), options).unwrap()
+        options.timeout = SERVER_TIMEOUT;
+        SystemResolver::new(ResolverConfig::from_parts(None, search, servers), options).unwrap()
+    }
+
+    fn resolver_for(replies: &[Reply]) -> SystemResolver {
+        resolver_by_name(&replies.iter().map(|r| (*r, *r)).collect::<Vec<_>>())
+    }
+
+    async fn lookup_within(
+        replies: &[Reply],
+        timeout: Duration,
+    ) -> Result<Vec<String>, &'static str> {
+        resolver_for(replies)
+            .lookup_txt(NAME, timeout)
+            .await
+            .map_err(|e| e.error.error_code)
     }
 
     async fn lookup(replies: &[Reply]) -> Result<Vec<String>, &'static str> {
-        resolver_for(replies)
-            .lookup_txt(NAME, Duration::from_secs(3))
+        lookup_within(replies, Duration::from_secs(20)).await
+    }
+
+    #[tokio::test]
+    async fn an_answer_outranks_a_silent_server() {
+        let mut cases = tokio::task::JoinSet::new();
+        for (reply, expected) in [
+            (Reply::Code(NXDOMAIN), Err("ERR_NO_RECORD")),
+            (Reply::Code(NOERROR), Err("ERR_NO_RECORD")),
+            (Reply::Code(REFUSED), Err("ERR_DNS_LOOKUP_FAILED")),
+            (Reply::Txt, Ok(vec![RECORD.to_string()])),
+        ] {
+            for servers in [[reply, Reply::Silent], [Reply::Silent, reply]] {
+                let expected = expected.clone();
+                cases.spawn(async move {
+                    let start = Instant::now();
+                    assert_eq!(lookup(&servers).await, expected, "{servers:?}");
+                    // One server timeout is 2 s; trying the silent server three times is 6 s.
+                    let elapsed = start.elapsed();
+                    assert!(elapsed < Duration::from_secs(5), "{servers:?} {elapsed:?}");
+                });
+            }
+        }
+        while let Some(case) = cases.join_next().await {
+            case.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn an_answer_outranks_the_callers_timeout() {
+        for reply in [NXDOMAIN, NOERROR] {
+            assert_eq!(
+                lookup_within(
+                    &[Reply::Silent, Reply::Code(reply)],
+                    Duration::from_millis(700)
+                )
+                .await,
+                Err("ERR_NO_RECORD")
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn the_name_itself_is_asked_everywhere_before_search_suffixes() {
+        let search = vec![Name::from_ascii("_mcp.example.net").unwrap()];
+        let resolve = |servers: Vec<(Reply, Reply)>| {
+            let resolver = resolver_with_search(&servers, search.clone());
+            async move {
+                let mut failure = None;
+                resolver.lookup(NAME, &mut failure).await.ok_or(failure)
+            }
+        };
+        // The first server has a record only under the suffix, the second only the real name.
+        let found = resolve(vec![
+            (Reply::Txt, Reply::Code(NXDOMAIN)),
+            (Reply::Code(NXDOMAIN), Reply::SlowTxt),
+        ])
+        .await
+        .unwrap();
+        assert_eq!(found.query().name().to_ascii(), "_agent.example.com.");
+        let found = resolve(vec![(Reply::Txt, Reply::Code(NXDOMAIN))])
             .await
-            .map_err(|e| e.error_code)
+            .unwrap();
+        assert_eq!(
+            found.query().name().to_ascii(),
+            "_agent.example.com._mcp.example.net."
+        );
+        // A failing suffix does not change what is known about the name itself.
+        let err = resolve(vec![(Reply::Code(SERVFAIL), Reply::Code(NXDOMAIN))])
+            .await
+            .unwrap_err();
+        assert!(err.unwrap().is_no_records_found());
     }
 
     #[tokio::test]
@@ -265,8 +443,8 @@ mod tests {
             .lookup_txt(NAME, Duration::from_millis(300))
             .await
             .unwrap_err();
-        assert_eq!(err.error_code, "ERR_DNS_LOOKUP_FAILED");
-        assert_eq!(err.message, "DNS query timeout");
+        assert_eq!(err.error.error_code, "ERR_DNS_LOOKUP_FAILED");
+        assert_eq!(err.error.message, "DNS query timeout");
         assert!(start.elapsed() < Duration::from_secs(1));
     }
 
@@ -338,7 +516,7 @@ mod tests {
                 .lookup_txt(NAME, Duration::from_secs(1))
                 .await
                 .unwrap_err();
-            assert_eq!(err.error_code, "ERR_DNS_LOOKUP_FAILED");
+            assert_eq!(err.error.error_code, "ERR_DNS_LOOKUP_FAILED");
         }
 
         #[test]

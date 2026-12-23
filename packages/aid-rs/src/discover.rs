@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use crate::constants_gen::{SPEC_VERSION_V1, SPEC_VERSION_V2};
-use crate::dns::SystemResolver;
+use crate::dns::{LookupError, SystemResolver};
 use crate::errors::AidError;
 use crate::parser::parse;
 use crate::record::AidRecord;
@@ -133,22 +133,27 @@ pub async fn discover_with_options_result(
     domain: &str,
     options: DiscoveryOptions,
 ) -> Result<DiscoveryResult, AidError> {
+    // DNS lookup using system resolver
+    discover_with_resolver(&SystemResolver::from_system()?, domain, options).await
+}
+
+async fn discover_with_resolver(
+    resolver: &SystemResolver,
+    domain: &str,
+    options: DiscoveryOptions,
+) -> Result<DiscoveryResult, AidError> {
     // IDNA → A-label
     let alabel = to_alabel(domain);
     let names = discovery_query_names(&alabel, options.protocol.as_deref());
-
-    // DNS lookup using system resolver
-    let resolver = SystemResolver::from_system()?;
 
     // iterate names
     let mut last_err: Option<AidError> = None;
     for name in names {
         match resolver.lookup_txt(&name, options.timeout).await {
-            Err(err) => {
-                // Only a missing record moves on to the next name.
-                let no_record = err.error_code == "ERR_NO_RECORD";
-                last_err = Some(err);
-                if !no_record {
+            Err(LookupError { error, answered }) => {
+                last_err = Some(more_actionable(last_err, error));
+                // No response at all would only repeat for the next name.
+                if !answered {
                     break;
                 }
             }
@@ -156,10 +161,11 @@ pub async fn discover_with_options_result(
                 if let Some(rec) = select_from_txt_answers(raw_records, &name)? {
                     return finish_discovered_record(rec, &name, &alabel, options.timeout).await;
                 }
-                last_err = Some(AidError::new(
+                let error = AidError::new(
                     "ERR_NO_RECORD",
                     format!("No valid AID record found for {}", name),
-                ));
+                );
+                last_err = Some(more_actionable(last_err, error));
             }
         }
     }
@@ -179,6 +185,14 @@ pub async fn discover_with_options_result(
     Err(last_err.unwrap_or_else(|| AidError::new("ERR_DNS_LOOKUP_FAILED", "DNS query failed")))
 }
 
+/// A failed lookup may hide a record, so it outranks "no record" from another name.
+fn more_actionable(previous: Option<AidError>, current: AidError) -> AidError {
+    match previous {
+        Some(previous) if previous.error_code != "ERR_NO_RECORD" => previous,
+        _ => current,
+    }
+}
+
 async fn finish_discovered_record(
     record: AidRecord,
     query_name: &str,
@@ -196,6 +210,65 @@ async fn finish_discovered_record(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dns::tests::{resolver_by_name, Reply, NXDOMAIN, REFUSED, SERVFAIL};
+
+    /// Discover `example.com` with protocol `mcp`, given the replies for the protocol name
+    /// and the base name. Returns the name that matched.
+    async fn discover_names(protocol: Reply, base: Reply) -> Result<String, &'static str> {
+        let options = DiscoveryOptions {
+            protocol: Some("mcp".to_string()),
+            timeout: Duration::from_secs(1),
+            well_known_fallback: false,
+            well_known_timeout: Duration::from_secs(1),
+        };
+        discover_with_resolver(
+            &resolver_by_name(&[(protocol, base)]),
+            "example.com",
+            options,
+        )
+        .await
+        .map(|result| result.query_name)
+        .map_err(|e| e.error_code)
+    }
+
+    #[tokio::test]
+    async fn an_error_response_for_the_protocol_name_moves_on_to_the_base_name() {
+        for code in [SERVFAIL, REFUSED, NXDOMAIN] {
+            assert_eq!(
+                discover_names(Reply::Code(code), Reply::Txt).await,
+                Ok("_agent.example.com".to_string()),
+                "rcode {code}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_lookup_failure_outranks_no_record() {
+        for (protocol, base) in [
+            (SERVFAIL, NXDOMAIN),
+            (REFUSED, NXDOMAIN),
+            (NXDOMAIN, SERVFAIL),
+            (SERVFAIL, REFUSED),
+        ] {
+            assert_eq!(
+                discover_names(Reply::Code(protocol), Reply::Code(base)).await,
+                Err("ERR_DNS_LOOKUP_FAILED"),
+                "rcodes {protocol}, {base}"
+            );
+        }
+        assert_eq!(
+            discover_names(Reply::Code(NXDOMAIN), Reply::Code(NXDOMAIN)).await,
+            Err("ERR_NO_RECORD")
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unanswered_protocol_name_stops_discovery() {
+        assert_eq!(
+            discover_names(Reply::Silent, Reply::Txt).await,
+            Err("ERR_DNS_LOOKUP_FAILED")
+        );
+    }
 
     fn valid_records(raw: &[&str]) -> Vec<AidRecord> {
         raw.iter().filter_map(|txt| parse(txt).ok()).collect()
