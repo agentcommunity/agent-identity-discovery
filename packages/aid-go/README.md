@@ -8,6 +8,8 @@ AID enables you to discover AI agents by domain name using DNS TXT records. Type
 
 ## Installation
 
+Requires Go 1.26 or later.
+
 > **Not yet published as a standalone Go module.** The first release must use a
 > `packages/aid-go/vX.Y.Z` tag after this change has merged. Until then, consume
 > the SDK from source with its canonical v2 module path.
@@ -51,6 +53,8 @@ func main() {
 ### `func Discover(domain string, timeout time.Duration) (AidRecord, uint32, error)`
 
 Discovers an agent by looking up the `_agent` TXT record for the exact host you pass in. The resolver does not implicitly retry parent hosts.
+
+International domain names are converted to their ASCII form (`xn--...`). A name that IDNA rejects is looked up exactly as typed, never as a different domain.
 
 **Parameters:**
 
