@@ -188,21 +188,53 @@ test('the dependency gate runs after CodeQL has uploaded', () => {
   const analyze = security.findIndex((step) => step.uses?.startsWith('github/codeql-action/analyze@'));
   const gate = security.findIndex((step) => step.run?.includes('dependency-policy.mjs diff'));
   assert.ok(analyze !== -1 && gate > analyze);
+  assert.match(security[gate].if, /^github\.event_name == 'pull_request' && /);
+  // HEAD is GitHub's merge commit. Its first parent is the exact main it was merged into;
+  // pull_request.base.sha can be older, which would blame this change for main's commits.
+  assert.match(security[gate].run, /diff --base "\$\(git rev-parse HEAD\^1\)"$/);
   // Downloading the scanner up front would let an outage fail a change with no dependency file.
   assert.doesNotMatch(JSON.stringify(security), /install-osv-scanner/);
   assert.doesNotMatch(JSON.stringify(security), /pnpm audit/);
 });
 
-test('every monitor reports, even after a failed step', () => {
+test('every monitor is reported by a separate job, even when it never finished', () => {
   const labels = [];
-  for (const { job, label } of jobs.filter(canWriteIssues)) {
-    const report = (job.steps ?? []).at(-1);
-    const run = report.run ?? '';
+  const reported = [];
+  for (const { workflow, id, job, label } of jobs.filter(canWriteIssues)) {
+    const monitor = job.needs;
+    assert.equal(typeof monitor, 'string', `${label} must need exactly one job`);
+    reported.push(`${workflow.file} ${monitor}`);
+    assert.match(job.if, /^always\(\) && /, label);
+    if (workflow.file === 'live-checks.yml') {
+      // On a 6-hourly run the daily jobs are skipped, which is not a result.
+      assert.ok(job.if.includes(`needs.${monitor}.result != 'skipped'`), label);
+      assert.ok(job.if.includes("github.ref == 'refs/heads/main'"), label);
+    }
+    const run = job.steps.at(-1).run;
     assert.match(run, /monitor-report\.mjs[\s\S]*report-issue\.mjs/, label);
-    assert.match(`${report.if} ${job.if}`, /always\(\)/, label);
+    assert.ok(run.includes(`--status '\${{ needs.${monitor}.result }}'`), label);
     labels.push(run.match(/--label (\S+)/)?.[1]);
+
+    // A report handed over as an artifact must be sent after a failure and may be missing.
+    const upload = workflow.jobs[monitor].steps.find((step) => step.uses?.startsWith('actions/upload-artifact@') && step.with.name.startsWith('report-'));
+    const download = job.steps.find((step) => step.uses?.startsWith('actions/download-artifact@'));
+    assert.equal(download?.with.name, upload?.with.name, label);
+    assert.equal(run.includes('--status-is-result'), upload === undefined, label);
+    if (upload) {
+      assert.equal(upload.if, 'always()', label);
+      assert.equal(download['continue-on-error'], true, label);
+    }
+    assert.notEqual(id, monitor);
   }
   assert.deepEqual(labels.sort(), ['ci-dependencies', 'ci-live', 'ci-macos', 'ci-security']);
+  for (const { workflow, id, label } of jobs.filter((entry) => !canWriteIssues(entry))) {
+    if (workflow.file === 'live-checks.yml') assert.ok(reported.includes(`${workflow.file} ${id}`), label);
+  }
+});
+
+test('a push cannot cancel a waiting nightly security scan', () => {
+  const security = workflows.find(({ file }) => file === 'security.yml');
+  assert.match(security.concurrency.group, /github\.event_name/);
 });
 
 test('a job that names a schedule names one the workflow declares', () => {

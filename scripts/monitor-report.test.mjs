@@ -26,7 +26,7 @@ test('a missing or malformed report is a failure of the monitor, even when the j
   for (const existing of [null, {}, 'text', { ok: true }]) {
     const report = finalReport(existing, base);
     assert.equal(report.ok, false);
-    assert.match(report.title, /monitor itself failed/);
+    assert.match(report.title, /monitor itself did not finish/);
     assert.ok(report.body.includes(runUrl));
   }
 });
@@ -45,6 +45,16 @@ test('a monitor without its own report takes the job status', () => {
     assert.equal(report.ok, false);
     assert.ok(report.body.includes(status) && report.body.includes(runUrl));
   }
+});
+
+test('a cancelled monitor did not finish, whichever way it reports', () => {
+  for (const statusIsResult of [true, false]) {
+    const report = finalReport(null, { ...base, status: 'cancelled', statusIsResult });
+    assert.equal(report.ok, false);
+    assert.match(report.title, /monitor itself did not finish/);
+  }
+  const failed = finalReport(null, { ...base, status: 'failure', statusIsResult: true });
+  assert.equal(failed.title, 'Live checks failed');
 });
 
 test('the command replaces a truncated report file', () => {

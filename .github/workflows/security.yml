@@ -13,10 +13,11 @@ permissions:
   security-events: write
   actions: read
 
+# The event name is in the group so that a push cannot cancel a waiting nightly run.
 # Cancel superseded runs on the same branch; do not cancel in-progress on main
 # (schedule runs on main should always complete).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
@@ -174,12 +175,12 @@ jobs:
 
       # Last on purpose: a dependency failure must not hide the CodeQL results above.
       # Only advisories this pull request introduces fail it. See .github/CI.md.
+      # HEAD is GitHub's merge commit; its first parent is the main it was merged into.
       - name: Dependency gate (new advisories only)
         if: github.event_name == 'pull_request' && matrix.language == 'javascript-typescript'
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           OSV_SCANNER: ${{ github.workspace }}/scripts/osv-scanner-ci.sh
-        run: node scripts/dependency-policy.mjs diff --base "$BASE_SHA"
+        run: node scripts/dependency-policy.mjs diff --base "$(git rev-parse HEAD^1)"
 
   # Runs only for the nightly scan on main, so it never runs pull request code.
   report:

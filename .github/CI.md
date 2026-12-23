@@ -32,13 +32,13 @@ These names are listed in the branch rules. If you rename a job, pull requests w
 | `macos`        | `live-checks.yml` | Daily                           | `ci-macos`        |
 | `report`       | `security.yml`    | After the nightly security scan | `ci-security`     |
 
-Each monitor keeps at most one open issue. It opens the issue on the first failure, updates it while the failure lasts, and closes it when the monitor passes. Live probes are tried three times before they count as failed.
+Each monitor keeps at most one open issue. It opens the issue on the first failure, updates it while the failure lasts, and closes it when the monitor passes. A separate job does the reporting, so a monitor that breaks or is cancelled is reported too. Live probes are tried three times before they count as failed.
 
 You can also start `Live Checks` by hand from the Actions tab. Only runs on `main` touch the issues.
 
 ## When an issue opens
 
-1. Read the title. "The monitor itself failed" means the check could not run. Open the run link in the issue and fix the workflow or its setup.
+1. Read the title. "The monitor itself did not finish" means there is no result: the job broke or was cancelled. Open the run link in the issue. If a macOS job was cancelled because it never got a runner, wait for the next run. Otherwise fix the workflow or its setup.
 2. Otherwise fix what the issue names:
    - `ci-live`: a DNS record or an endpoint. The showcase records are in `showcase/terraform/`.
    - `ci-dependencies`: upgrade the package, or [add an exception](#add-an-exception).
@@ -48,8 +48,8 @@ You can also start `Live Checks` by hand from the Actions tab. Only runs on `mai
 
 ### What the monitors cannot tell you
 
-- **A macOS job that never gets a runner reports nothing.** GitHub sometimes has none free. The run then shows as queued or cancelled in the Actions tab.
-- A job that cannot check out the repository cannot report either. It shows as a failed run.
+- **A macOS job that waits for a runner is reported late.** GitHub sometimes has none free. Nothing is reported until GitHub cancels the job, which can take a day. Until then the run shows as queued in the Actions tab.
+- Reporting is a separate job on a Linux runner. If that job fails too, for example because GitHub is down, no issue changes. It shows as a failed run.
 - GitHub turns off scheduled workflows in public repositories after 60 days without activity. Turn them on again in the Actions tab.
 
 ## Dependency policy
@@ -65,7 +65,7 @@ The scan does **not** see everything:
 - Java: it is scanned only through `packages/aid-java/gradle.lockfile`. Without that file it is not scanned.
 - .NET: only the packages named in the `.csproj` files are scanned, not the packages those pull in.
 
-Dependabot still proposes weekly updates for both.
+Dependabot still proposes weekly updates for all three.
 
 ### Add an exception
 
@@ -118,7 +118,7 @@ node scripts/dependency-policy.mjs full --report /tmp/report.json
 First ask: can this fail when nobody changed the code?
 
 - **No.** Add it to a pull request workflow. Use a local server or a fixture, never a real domain.
-- **Yes.** If it asks a real service a question, add a probe to `defaultProbes()` in `scripts/live-check.mjs`. If it needs its own job, add the job to `live-checks.yml`, copy the `Report` step, and give it a new label.
+- **Yes.** If it asks a real service a question, add a probe to `defaultProbes()` in `scripts/live-check.mjs`. If it needs its own job, add the job to `live-checks.yml`, add a matching `report-` job like the ones there, and give it a new label.
 
 Then keep to these rules. `scripts/ci-policy.test.mjs` tests most of them:
 

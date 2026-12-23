@@ -24,7 +24,7 @@ function isValid(report) {
 /** The report to publish, given what the job wrote (or null) and how the job ended. */
 export function finalReport(existing, { name, status, statusIsResult, runUrl }) {
   const passed = status === 'success';
-  if (statusIsResult) {
+  if (statusIsResult && status !== 'cancelled') {
     return passed
       ? { ok: true, title: `${name} failed`, body: `${name} passed.` }
       : { ok: false, title: `${name} failed`, body: `The run ended with status "${status}".\n\nRun: ${runUrl}` };
@@ -35,7 +35,7 @@ export function finalReport(existing, { name, status, statusIsResult, runUrl }) 
   }
   return {
     ok: false,
-    title: `${name}: the monitor itself failed`,
+    title: `${name}: the monitor itself did not finish`,
     body: `The run ended with status "${status}" and no usable result, so nothing is known about what it watches.\n\nRun: ${runUrl}`,
   };
 }

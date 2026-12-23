@@ -269,7 +269,7 @@ The AID CLI follows a **clean architecture pattern** with clear separation of co
 
 ## Development
 
-**Prerequisites:** Node.js (v18.17+), PNPM (v8+)
+**Prerequisites:** Node.js (the version in `.nvmrc`), PNPM (v8+)
 
 ```bash
 # 1. Clone the repository

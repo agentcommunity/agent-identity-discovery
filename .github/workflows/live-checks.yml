@@ -1,7 +1,8 @@
 name: Live Checks
 
 # Watches what a pull request cannot control. Never a required check.
-# Each job keeps one issue up to date. See .github/CI.md.
+# Each monitor has a report job that keeps one issue up to date, even when the monitor broke
+# or was cancelled. Only runs on main report. See .github/CI.md.
 on:
   workflow_dispatch:
   schedule:
@@ -12,9 +13,6 @@ on:
 permissions:
   contents: read
 
-env:
-  GH_REPO: ${{ github.repository }}
-
 # Concurrency is per job on purpose: a macOS job can wait hours for a runner and must not
 # hold up the other two.
 jobs:
@@ -24,9 +22,6 @@ jobs:
     timeout-minutes: 45
     concurrency:
       group: live-checks-live
-    permissions:
-      contents: read
-      issues: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,13 +43,46 @@ jobs:
       - name: Probe live DNS and endpoints
         timeout-minutes: 25
         run: pnpm live:check --report "$RUNNER_TEMP/report.json"
+      - name: Hand the report over
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-live
+          path: ${{ runner.temp }}/report.json
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
+
+  report-live:
+    needs: live
+    if: always() && needs.live.result != 'skipped' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: live-checks-report-live
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Fetch the report
+        # Missing when the monitor broke; monitor-report.mjs then says so.
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: report-live
+          path: ${{ runner.temp }}
       - name: Report
-        # A manual run on another branch must not open or close the issue.
-        if: always() && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          node scripts/monitor-report.mjs --report "$RUNNER_TEMP/report.json" --name 'Live checks' --status '${{ job.status }}'
+          node scripts/monitor-report.mjs --report "$RUNNER_TEMP/report.json" --name 'Live checks' --status '${{ needs.live.result }}'
           node scripts/report-issue.mjs --report "$RUNNER_TEMP/report.json" --label ci-live
 
   dependencies:
@@ -63,9 +91,6 @@ jobs:
     timeout-minutes: 50
     concurrency:
       group: live-checks-dependencies
-    permissions:
-      contents: read
-      issues: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -78,25 +103,56 @@ jobs:
         env:
           OSV_SCANNER: ${{ github.workspace }}/scripts/osv-scanner-ci.sh
         run: node scripts/dependency-policy.mjs full --report "$RUNNER_TEMP/report.json"
+      - name: Hand the report over
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-dependencies
+          path: ${{ runner.temp }}/report.json
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
+
+  report-dependencies:
+    needs: dependencies
+    if: always() && needs.dependencies.result != 'skipped' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: live-checks-report-dependencies
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Fetch the report
+        # Missing when the monitor broke; monitor-report.mjs then says so.
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: report-dependencies
+          path: ${{ runner.temp }}
       - name: Report
-        if: always() && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          node scripts/monitor-report.mjs --report "$RUNNER_TEMP/report.json" --name 'Dependency scan' --status '${{ job.status }}'
+          node scripts/monitor-report.mjs --report "$RUNNER_TEMP/report.json" --name 'Dependency scan' --status '${{ needs.dependencies.result }}'
           node scripts/report-issue.mjs --report "$RUNNER_TEMP/report.json" --label ci-dependencies
 
   macos:
     # Loopback only. It is here, not on pull requests, because GitHub sometimes has no
-    # macOS runner to give. A job that never starts cannot report itself.
+    # macOS runner to give. If GitHub cancels the waiting job, report-macos says so.
     if: github.event_name == 'workflow_dispatch' || github.event.schedule == '43 3 * * *'
     runs-on: macos-latest
     timeout-minutes: 40
     concurrency:
       group: live-checks-macos
-    permissions:
-      contents: read
-      issues: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -111,10 +167,28 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm e2e
+
+  report-macos:
+    needs: macos
+    if: always() && needs.macos.result != 'skipped' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: live-checks-report-macos
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
       - name: Report
-        if: always() && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          node scripts/monitor-report.mjs --report "$RUNNER_TEMP/report.json" --name 'macOS end-to-end tests' --status '${{ job.status }}' --status-is-result
+          node scripts/monitor-report.mjs --report "$RUNNER_TEMP/report.json" --name 'macOS end-to-end tests' --status '${{ needs.macos.result }}' --status-is-result
           node scripts/report-issue.mjs --report "$RUNNER_TEMP/report.json" --label ci-macos
