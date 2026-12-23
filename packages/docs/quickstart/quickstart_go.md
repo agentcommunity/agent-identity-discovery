@@ -8,6 +8,8 @@ icon: material/language-go
 
 ## Install
 
+Requires Go 1.26 or later.
+
 > **Not yet published as a standalone Go module.** The first release must use a
 > `packages/aid-go/vX.Y.Z` tag after this change has merged. Until then, consume
 > the SDK from source with its canonical v2 module path.

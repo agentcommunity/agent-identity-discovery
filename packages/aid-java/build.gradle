@@ -5,6 +5,10 @@ plugins {
 
 repositories { mavenCentral() }
 
+// The advisory scan reads gradle.lockfile. After changing a dependency, run
+// `./gradlew :aid-java:dependencies --write-locks`.
+dependencyLocking { lockAllConfigurations() }
+
 version = '2.1.0'
 
 java {
@@ -12,7 +16,7 @@ java {
 }
 
 dependencies {
-  implementation("com.fasterxml.jackson.core:jackson-databind:2.17.2")
+  implementation("com.fasterxml.jackson.core:jackson-databind:2.18.11")
   testImplementation(platform("org.junit:junit-bom:5.10.2"))
   testImplementation("org.junit.jupiter:junit-jupiter")
 }
@@ -32,8 +36,7 @@ tasks.test {
   // Wire the applied jacoco plugin into the real test task so coverage is actually produced.
   // Without this, `jacoco` was applied but emitted no report, implying coverage tracking that
   // did not exist. The report (build/reports/jacoco/test/html/index.html and the XML) is now
-  // generated whenever tests run. No hard coverage threshold is enforced here because CI runs a
-  // filtered subset of the suite; a gate belongs alongside a full-suite CI invocation.
+  // generated whenever tests run. CI runs the full suite; no hard coverage threshold is enforced.
   finalizedBy(tasks.jacocoTestReport)
 }
 

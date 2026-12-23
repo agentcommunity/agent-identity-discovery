@@ -9,6 +9,9 @@ on:
     paths: ['showcase/terraform/**']
   workflow_dispatch: {}
 
+permissions:
+  contents: read
+
 # Serialize showcase-dns runs: never cancel a partially-applied terraform run
 # because that can leave the Cloudflare zone in a partial state. Two concurrent
 # pushes to main therefore queue rather than race.

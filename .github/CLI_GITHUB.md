@@ -1,6 +1,6 @@
 # CI Setup Notes
 
-This document explains how CI is configured and why certain checks always run.
+This document explains why certain checks always run. For what each check does, what may fail it and how to run it, read [How CI works here](./CI.md).
 
 ## The Problem
 

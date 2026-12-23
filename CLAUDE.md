@@ -28,6 +28,9 @@ pnpm -C packages/aid test                           # TypeScript
 cd packages/aid-go && go test ./...                 # Go
 python3 -m pytest packages/aid-py                   # Python
 pnpm test:parity                                    # TS + Go + Python together
+pnpm e2e                                            # Loopback end-to-end tests
+pnpm test:scripts                                   # Repo scripts and workflow rules
+pnpm live:check                                     # Real DNS and endpoints (scheduled, not a required check)
 
 # Run a single test
 pnpm vitest run -t "<test name>"                    # TS (from package dir)
@@ -43,6 +46,8 @@ pnpm -C packages/aid-doctor build && node packages/aid-doctor/dist/cli.js check 
 ```
 
 **Docs export manifest:** Any edit to a file under `packages/docs/**` shifts its byte count and sha256, which changes the aggregate hash in `packages/docs/export-manifest.json` and `packages/docs/export-manifest.sha256`. The `CI (Docs Authority)` check enforces these stay in sync. Always run `pnpm docs:verify` (or `pnpm docs:check && pnpm docs:export`) after editing any docs markdown file and commit the regenerated manifest files alongside the doc change. This applies to `specification.md`, the explainer draft, anything under `Understand/`, `Reference/`, `Tooling/`, `quickstart/` — every markdown file under `packages/docs/`.
+
+**CI:** required checks must not depend on live domains. Read `.github/CI.md` before changing a check, a workflow, or a dependency exception (`osv-scanner.toml`).
 
 ## Architecture
 
@@ -66,7 +71,7 @@ pnpm -C packages/aid-doctor build && node packages/aid-doctor/dist/cli.js check 
 | `packages/aid-java` | Java SDK |
 | `packages/docs` | Markdown documentation (rendered by web at `/docs`) |
 | `packages/web` | Next.js workbench UI + docs renderer |
-| `packages/e2e-tests` | E2E tests against live domains |
+| `packages/e2e-tests` | E2E tests against loopback servers |
 
 ### Key Architecture Decisions
 

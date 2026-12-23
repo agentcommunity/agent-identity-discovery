@@ -68,6 +68,29 @@ func TestDiscoverWithProtocolStaysOnExactHost(t *testing.T) {
 	}
 }
 
+// "xn--example-" decodes to plain "example"; discovery must not turn it into that domain.
+func TestDiscoverLooksUpNamesRejectedByIDNAAsTyped(t *testing.T) {
+	original := lookupTXT
+	defer func() { lookupTXT = original }()
+	var queries []string
+	lookupTXT = func(_ context.Context, name string) ([]string, error) {
+		queries = append(queries, name)
+		if name == "_agent.example.com" {
+			return []string{"v=aid2;u=https://example.com/mcp;p=mcp"}, nil
+		}
+		return nil, &net.DNSError{Err: "no such host", Name: name, IsNotFound: true}
+	}
+
+	_, err := DiscoverWithOptions("xn--example-.com", time.Second, DiscoveryOptions{})
+	if len(queries) != 1 || queries[0] != "_agent.xn--example-.com" {
+		t.Fatalf("unexpected queries: %#v", queries)
+	}
+	aidErr, ok := err.(*AidError)
+	if !ok || aidErr.Symbol != "ERR_NO_RECORD" {
+		t.Fatalf("expected ERR_NO_RECORD, got %v", err)
+	}
+}
+
 func TestDiscoverWithProtocolNxDomainContinuesToBase(t *testing.T) {
 	var queries []string
 	lookupTXT = func(_ context.Context, name string) ([]string, error) {
