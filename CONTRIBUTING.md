@@ -29,3 +29,11 @@ If you are proposing a change to the **AID protocol specification** itself (e.g.
 To understand the high-level design, components, and technical decisions behind this project, please see our architecture document.
 
 ➡️ **[Read the Architecture Document](./.github/ARCHITECTURE.md)**
+
+---
+
+### **4. Checks on Your Pull Request**
+
+To understand what each check does, how to run it locally, and what to do when a dependency advisory blocks you, please see our CI guide.
+
+➡️ **[Read How CI Works Here](./.github/CI.md)**

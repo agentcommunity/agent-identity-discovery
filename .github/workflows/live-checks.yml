@@ -1,0 +1,120 @@
+name: Live Checks
+
+# Watches what a pull request cannot control. Never a required check.
+# Each job keeps one issue up to date. See .github/CI.md.
+on:
+  workflow_dispatch:
+  schedule:
+    # Each job selects its schedule by this exact text.
+    - cron: '17 */6 * * *'
+    - cron: '43 3 * * *'
+
+permissions:
+  contents: read
+
+env:
+  GH_REPO: ${{ github.repository }}
+
+# Concurrency is per job on purpose: a macOS job can wait hours for a runner and must not
+# hold up the other two.
+jobs:
+  live:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '17 */6 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency:
+      group: live-checks-live
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build the SDK and CLI the probes use
+        timeout-minutes: 10
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec turbo run build --filter=@agentcommunity/aid-doctor
+          python -m pip install './packages/aid-py[pka]'
+      - name: Probe live DNS and endpoints
+        timeout-minutes: 25
+        run: pnpm live:check --report "$RUNNER_TEMP/report.json"
+      - name: Report
+        # A manual run on another branch must not open or close the issue.
+        if: always() && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/monitor-report.mjs --report "$RUNNER_TEMP/report.json" --name 'Live checks' --status '${{ job.status }}'
+          node scripts/report-issue.mjs --report "$RUNNER_TEMP/report.json" --label ci-live
+
+  dependencies:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '43 3 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    concurrency:
+      group: live-checks-dependencies
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Scan every lockfile
+        timeout-minutes: 35
+        env:
+          OSV_SCANNER: ${{ github.workspace }}/scripts/osv-scanner-ci.sh
+        run: node scripts/dependency-policy.mjs full --report "$RUNNER_TEMP/report.json"
+      - name: Report
+        if: always() && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/monitor-report.mjs --report "$RUNNER_TEMP/report.json" --name 'Dependency scan' --status '${{ job.status }}'
+          node scripts/report-issue.mjs --report "$RUNNER_TEMP/report.json" --label ci-dependencies
+
+  macos:
+    # Loopback only. It is here, not on pull requests, because GitHub sometimes has no
+    # macOS runner to give. A job that never starts cannot report itself.
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '43 3 * * *'
+    runs-on: macos-latest
+    timeout-minutes: 40
+    concurrency:
+      group: live-checks-macos
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Run the end-to-end tests
+        timeout-minutes: 25
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm e2e
+      - name: Report
+        if: always() && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/monitor-report.mjs --report "$RUNNER_TEMP/report.json" --name 'macOS end-to-end tests' --status '${{ job.status }}' --status-is-result
+          node scripts/report-issue.mjs --report "$RUNNER_TEMP/report.json" --label ci-macos
