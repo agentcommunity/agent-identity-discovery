@@ -104,8 +104,14 @@ for (const [path, code] of Object.entries(blockerControls)) {
   });
 }
 
+// Each test that needs the aid build output builds it, so a fresh checkout passes in any order.
+function buildAid() {
+  execFileSync('pnpm', ['-C', join(repoRoot, 'packages/aid'), 'build'], { cwd: repoRoot, stdio: 'pipe' });
+}
+
 // dns-query sends the packet over DNS-over-HTTPS to the resolver address, so only the packet carries the name.
 test('live-domain blocker catches the SDK DNS client (dns-query)', () => {
+  buildAid();
   const script =
     "require('./packages/aid/dist/index.cjs').discover('agentcommunity.org', { wellKnownFallback: false, timeout: 1500 }).catch(() => {})";
   const { attempts } = runUnderBlocker('node', ['-e', script]);
@@ -144,7 +150,7 @@ test('live-domain blocker ignores other names', () => {
 test('verifier passes with agentcommunity.org blocked, never contacts it, and preserves the aid build output', () => {
   const packageDirectory = join(repoRoot, 'packages/aid');
   const distDirectory = join(packageDirectory, 'dist');
-  execFileSync('pnpm', ['-C', packageDirectory, 'build'], { cwd: repoRoot, stdio: 'pipe' });
+  buildAid();
   const before = hashTree(distDirectory);
   const { result, attempts } = runUnderBlocker('node', ['scripts/verify-package-claims.mjs']);
   assert.equal(result.status, 0, result.stderr);
