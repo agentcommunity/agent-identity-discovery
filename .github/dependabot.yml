@@ -1,5 +1,6 @@
 # Weekly version updates, one grouped pull request per ecosystem for minor and patch updates.
-# Security updates are separate and are not limited by these groups.
+# Dependabot security updates need Dependabot alerts, which are off in this repository, so there
+# are none until an owner turns them on. The dependency policy in osv-scanner.toml does not rely on them.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -10,7 +11,7 @@ updates:
     groups:
       npm-minor-patch:
         patterns:
-          - "*"
+          - '*'
         update-types:
           - minor
           - patch
@@ -22,7 +23,7 @@ updates:
     groups:
       gomod-minor-patch:
         patterns:
-          - "*"
+          - '*'
         update-types:
           - minor
           - patch
@@ -34,7 +35,7 @@ updates:
     groups:
       cargo-minor-patch:
         patterns:
-          - "*"
+          - '*'
         update-types:
           - minor
           - patch
@@ -46,7 +47,7 @@ updates:
     groups:
       pip-minor-patch:
         patterns:
-          - "*"
+          - '*'
         update-types:
           - minor
           - patch
@@ -58,19 +59,19 @@ updates:
     groups:
       nuget-minor-patch:
         patterns:
-          - "*"
+          - '*'
         update-types:
           - minor
           - patch
   - package-ecosystem: gradle
-    directory: /packages/aid-java
+    directory: /
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
     groups:
       gradle-minor-patch:
         patterns:
-          - "*"
+          - '*'
         update-types:
           - minor
           - patch
@@ -82,7 +83,7 @@ updates:
     groups:
       github-actions-minor-patch:
         patterns:
-          - "*"
+          - '*'
         update-types:
           - minor
           - patch

@@ -19,7 +19,7 @@ One rule: **a required check fails only because of the change under review.** An
 | `go`, `rust`, `python`, `java`, `dotnet` | `ci-<language>.yml` | The tests of that SDK                                                                                |
 | `Security Scanning (<language>)`         | `security.yml`      | CodeQL, secret scan and license check. The `javascript-typescript` one also runs the dependency gate |
 
-`CI (Docs Authority)` and `Doctor E2E` also run on pull requests, but are not required.
+`CI (Docs Authority)` and `CodeQL` also run on pull requests, but are not required.
 
 These names are listed in the branch rules. If you rename a job, pull requests wait forever for the old name.
 
@@ -56,7 +56,7 @@ You can also start `Live Checks` by hand from the Actions tab. Only runs on `mai
 
 An advisory blocks when its CVSS score is 7.0 or higher, or when it has no score.
 
-- **On a pull request**, only advisories that the pull request introduces block it. If it changes no dependency file, nothing is scanned. If the scan cannot run after three attempts, the check fails and says so; run it again.
+- **On a pull request**, only advisories that the pull request introduces block it. If it changes no dependency file, nothing is scanned. If the scan cannot run after three attempts, the check fails and says so. Running it again helps when the advisory service was down. It does not help when the message names an unreadable file, such as a lockfile in the pull request itself: fix that file.
 - **Every day**, all lockfiles are scanned and every blocking advisory is listed in the `ci-dependencies` issue.
 
 The scan does **not** see everything:
@@ -78,7 +78,7 @@ ignoreUntil = 2027-01-31
 reason = "No fixed version yet; the vulnerable code path is not used."
 ```
 
-All three keys are required. `ignoreUntil` may be at most 90 days away. After that date the advisory blocks again.
+All three keys are required. `ignoreUntil` may be at most 90 days away. After that date the exception stops working. Unrelated pull requests are not blocked, because they only see advisories they introduce; the daily `ci-dependencies` issue lists the advisory again.
 
 ## Run the checks locally
 
