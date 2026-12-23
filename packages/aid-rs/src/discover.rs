@@ -1,10 +1,10 @@
 use std::time::Duration;
 
 use crate::constants_gen::{SPEC_VERSION_V1, SPEC_VERSION_V2};
+use crate::dns::SystemResolver;
 use crate::errors::AidError;
 use crate::parser::parse;
 use crate::record::AidRecord;
-use hickory_resolver::TokioAsyncResolver;
 use idna::domain_to_ascii;
 
 use crate::well_known::{fetch_well_known_result, verify_domain_bound_for_record};
@@ -97,6 +97,10 @@ fn select_from_txt_answers(
     Ok(None)
 }
 
+fn to_alabel(domain: &str) -> String {
+    domain_to_ascii(domain).unwrap_or_else(|_| domain.to_string())
+}
+
 fn discovery_query_names(alabel: &str, protocol: Option<&str>) -> Vec<String> {
     let mut names = Vec::new();
     if let Some(proto) = protocol {
@@ -130,52 +134,25 @@ pub async fn discover_with_options_result(
     options: DiscoveryOptions,
 ) -> Result<DiscoveryResult, AidError> {
     // IDNA → A-label
-    let alabel = domain_to_ascii(domain).unwrap_or_else(|_| domain.to_string());
+    let alabel = to_alabel(domain);
     let names = discovery_query_names(&alabel, options.protocol.as_deref());
 
     // DNS lookup using system resolver
-    let resolver = TokioAsyncResolver::tokio_from_system_conf()
-        .map_err(|e| AidError::new("ERR_DNS_LOOKUP_FAILED", e.to_string()))?;
+    let resolver = SystemResolver::from_system()?;
 
     // iterate names
     let mut last_err: Option<AidError> = None;
     for name in names {
-        let txt_lookup =
-            tokio::time::timeout(options.timeout, resolver.txt_lookup(name.clone())).await;
-        match txt_lookup {
-            Err(_) => {
-                last_err = Some(AidError::new("ERR_DNS_LOOKUP_FAILED", "DNS query timeout"));
-                break;
-            }
-            Ok(Err(e)) => {
-                let msg = e.to_string().to_lowercase();
-                let code = if msg.contains("nxdomain")
-                    || msg.contains("no record")
-                    || msg.contains("no data")
-                {
-                    "ERR_NO_RECORD"
-                } else {
-                    "ERR_DNS_LOOKUP_FAILED"
-                };
-                let err = AidError::new(code, e.to_string());
-                if code != "ERR_NO_RECORD" {
-                    last_err = Some(err);
+        match resolver.lookup_txt(&name, options.timeout).await {
+            Err(err) => {
+                // Only a missing record moves on to the next name.
+                let no_record = err.error_code == "ERR_NO_RECORD";
+                last_err = Some(err);
+                if !no_record {
                     break;
                 }
-                last_err = Some(err);
-                continue;
             }
-            Ok(Ok(lookup)) => {
-                let raw_records = lookup
-                    .iter()
-                    .map(|r| {
-                        r.txt_data()
-                            .iter()
-                            .map(|b| String::from_utf8_lossy(b).to_string())
-                            .collect::<Vec<_>>()
-                            .join("")
-                    })
-                    .collect::<Vec<_>>();
+            Ok(raw_records) => {
                 if let Some(rec) = select_from_txt_answers(raw_records, &name)? {
                     return finish_discovered_record(rec, &name, &alabel, options.timeout).await;
                 }
@@ -183,7 +160,6 @@ pub async fn discover_with_options_result(
                     "ERR_NO_RECORD",
                     format!("No valid AID record found for {}", name),
                 ));
-                continue;
             }
         }
     }
@@ -234,6 +210,14 @@ mod tests {
                 "_agent.example.com".to_string()
             ]
         );
+    }
+
+    #[test]
+    fn alabel_conversion_does_not_alias_ascii_only_punycode() {
+        assert_eq!(to_alabel("B\u{fc}cher.example"), "xn--bcher-kva.example");
+        assert_eq!(to_alabel("Example.COM"), "example.com");
+        // Decodes to plain "example" (RUSTSEC-2024-0421): must stay a different name.
+        assert_eq!(to_alabel("xn--example-.com"), "xn--example-.com");
     }
 
     #[test]

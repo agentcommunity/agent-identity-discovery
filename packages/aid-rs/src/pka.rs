@@ -1757,7 +1757,7 @@ mod tests {
         )
         .await
         .expect("controlled v1 handshake should verify");
-        handshake.assert_hits(1);
+        handshake.assert_calls(1);
     }
 
     // ---- v2 handshake end-to-end (mock-server) helpers ----
@@ -1864,7 +1864,7 @@ mod tests {
         assert!(bound, "domain-bound handshake returns Ok(true)");
         // The mock only matches when the AID-Domain request header is present, so a hit
         // proves the client sent it.
-        handshake.assert_hits(1);
+        handshake.assert_calls(1);
     }
 
     #[tokio::test]
