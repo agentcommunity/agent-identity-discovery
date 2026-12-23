@@ -1,6 +1,6 @@
 # Weekly version updates, one grouped pull request per ecosystem for minor and patch updates.
-# Dependabot security updates need Dependabot alerts, which are off in this repository, so there
-# are none until an owner turns them on. The dependency policy in osv-scanner.toml does not rely on them.
+# Dependabot alerts are a repository setting (Settings > Advanced Security), not part of this file.
+# The dependency policy in osv-scanner.toml does not rely on them.
 version: 2
 updates:
   - package-ecosystem: npm
