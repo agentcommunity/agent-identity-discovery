@@ -11,7 +11,7 @@
   },
   "description": "Web interface for Agent Identity Discovery",
   "engines": {
-    "node": ">=20.10"
+    "node": ">=22.12.0"
   },
   "scripts": {
     "gen:content": "tsx scripts/generate-version.ts && tsx scripts/generate-docs-index.ts",
