@@ -37,6 +37,8 @@ This sounds wasteful but is actually the cleanest option for a small showcase zo
 
 The previous strategy (`allow_overwrite = true` on the cloudflare_record resource) silently produced duplicate TXT records whenever a record's content changed, which then tripped the spec §2.3 "more than one valid AID record" ambiguity rule. See [#135](https://github.com/agentcommunity/agent-identity-discovery/pull/135) for the full root cause and the fix.
 
+**The apex record is managed here too.** The purge step deletes every TXT record whose name starts with `_agent.`, and that includes the apex `_agent.agentcommunity.org` that `agentcommunity.org` itself publishes. Terraform only recreates what it knows about, so before the apex was declared in `main.tf` (the `production_records` local) any run of this workflow removed it. It is now declared there and recreated on every apply, with the same content that `https://agentcommunity.org/.well-known/agent` serves. If you change one, change the other. Because the purge matches the apex name, repeated applies cannot leave a duplicate apex record.
+
 **Operational caveats:**
 
 - Cloudflare record IDs rotate on every push. Don't reference them externally.
@@ -45,11 +47,11 @@ The previous strategy (`allow_overwrite = true` on the cloudflare_record resourc
 
 ## Files
 
-| File          | Purpose                                                                                                                                                    | Edit?                              |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| `main.tf`     | Provider config, variables, the `cloudflare_record` resource that fans out across all showcase records, and the optional protocol-specific examples block. | Yes                                |
-| `examples.tf` | Generated from `protocol/examples.yml` by `scripts/generate-examples.ts`. Holds the per-record `name`/`value` map.                                         | **No — regenerate via `pnpm gen`** |
-| `README.md`   | This file.                                                                                                                                                 | Yes                                |
+| File          | Purpose                                                                                                                                                                          | Edit?                              |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| `main.tf`     | Provider config, variables, the `cloudflare_record` resource that fans out across all records, the apex `production_records`, and the optional protocol-specific examples block. | Yes                                |
+| `examples.tf` | Generated from `protocol/examples.yml` by `scripts/generate-examples.ts`. Holds the per-record `name`/`value` map.                                                               | **No — regenerate via `pnpm gen`** |
+| `README.md`   | This file.                                                                                                                                                                       | Yes                                |
 
 ## Variables
 

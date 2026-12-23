@@ -21,7 +21,7 @@ locals {
 
   complete = {
     name  = "_agent.complete"
-    value = "v=aid2;p=mcp;u=https://api.complete.agentcommunity.org/mcp;d=https://docs.agentcommunity.org/complete;e=2026-12-31T23:59:59Z;s=Complete v2 with all features"
+    value = "v=aid2;p=mcp;u=https://api.complete.agentcommunity.org/mcp;d=https://docs.agentcommunity.org/complete;e=2027-12-31T23:59:59Z;s=Complete v2 with all features"
   }
 
   deprecated = {
