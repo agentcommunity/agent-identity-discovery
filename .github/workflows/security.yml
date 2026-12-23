@@ -13,10 +13,11 @@ permissions:
   security-events: write
   actions: read
 
+# The event name is in the group so that a push cannot cancel a waiting nightly run.
 # Cancel superseded runs on the same branch; do not cancel in-progress on main
 # (schedule runs on main should always complete).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
@@ -43,7 +44,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: pnpm
 
       - name: Setup .NET 9
@@ -127,10 +128,6 @@ jobs:
 
           echo "License metadata OK"
 
-      - name: Dependency vulnerability scan
-        run: |
-          pnpm audit --prod --audit-level critical
-
       - name: Build JS for CodeQL
         if: ${{ matrix.language == 'javascript-typescript' }}
         run: |
@@ -175,3 +172,37 @@ jobs:
         with:
           name: sbom-npm
           path: ./sbom-npm.xml
+
+      # Last on purpose: a dependency failure must not hide the CodeQL results above.
+      # Only advisories this pull request introduces fail it. See .github/CI.md.
+      # HEAD is GitHub's merge commit; its first parent is the main it was merged into.
+      - name: Dependency gate (new advisories only)
+        if: github.event_name == 'pull_request' && matrix.language == 'javascript-typescript'
+        env:
+          OSV_SCANNER: ${{ github.workspace }}/scripts/osv-scanner-ci.sh
+        run: node scripts/dependency-policy.mjs diff --base "$(git rev-parse HEAD^1)"
+
+  # Runs only for the nightly scan on main, so it never runs pull request code.
+  report:
+    name: Report nightly scan
+    needs: security
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          node scripts/monitor-report.mjs --report "$RUNNER_TEMP/report.json" --name 'Nightly security scan' --status '${{ needs.security.result }}' --status-is-result
+          node scripts/report-issue.mjs --report "$RUNNER_TEMP/report.json" --label ci-security

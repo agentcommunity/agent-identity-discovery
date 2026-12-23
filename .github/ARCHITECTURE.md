@@ -18,7 +18,7 @@ packages/
 ├── aid-java/             # Java SDK (source-only until Maven metadata/release is ready)
 ├── docs/                 # Markdown documentation (rendered by web at /docs)
 ├── web/                  # Next.js web interface + docs renderer (private)
-└── e2e-tests/            # End-to-end tests against live records (private)
+└── e2e-tests/            # End-to-end tests against local servers (private)
 
 # NOTE: The official Python package is currently published at https://pypi.org/project/aid-discovery/ and is not yet community-owned. Community transfer is planned.
 
@@ -230,7 +230,7 @@ pnpm test
 **TypeScript**: Vitest for unit tests
 **Python**: pytest for implementation tests
 **Go**: native `go test` for implementation tests
-**E2E**: Custom runner against live DNS records
+**E2E**: Custom runner against loopback servers. Real DNS and endpoints are probed on a schedule by `pnpm live:check`; see [How CI works here](./CI.md)
 
 **Why Different Tools**: Each language uses its ecosystem's best practices rather than forcing a single tool.
 
@@ -247,17 +247,12 @@ pnpm test
 ### aid-doctor CLI E2E Harness
 
 - Package: `packages/e2e-tests`
-- Entrypoints:
-  - `src/aid_doctor.e2e.ts` – JSON smoke checks against showcase domains, spawns the built CLI (`packages/aid-doctor/dist/cli.js`)
-  - `src/pka_e2e.ts` – Loopback HTTP server that serves a `.well-known/agent` JSON and signs a valid PKA handshake for local testing
+- Entrypoint: `src/pka_e2e.ts` – Loopback HTTP server that serves a `.well-known/agent` JSON and signs a valid PKA handshake for local testing
 - Run locally:
   ```bash
-  pnpm -C packages/aid-doctor build
-  pnpm -C packages/e2e-tests e2e
-  pnpm -C packages/e2e-tests e2e:pka
+  pnpm e2e
   ```
--
-- CI note: The checker honors `AID_SKIP_SECURITY=1` to skip TLS inspection in smoke runs; PKA loopback uses `AID_ALLOW_INSECURE_WELL_KNOWN=1` (loopback only) for local HTTP testing.
+- CI note: The checker honors `AID_SKIP_SECURITY=1` to skip TLS inspection in the live checks; PKA loopback uses `AID_ALLOW_INSECURE_WELL_KNOWN=1` (loopback only) for local HTTP testing.
 
 ### aid-doctor CLI Architecture
 
@@ -332,6 +327,8 @@ Documentation lives in `packages/docs/` as markdown files with YAML frontmatter,
 
 ## 🔄 CI/CD Architecture
 
+Required checks depend only on the change under review. Live probes and the full dependency scan run on a schedule and report to GitHub issues. [How CI works here](./CI.md) has the rules.
+
 ### Build Optimization
 
 **Strategy**: Turbo caching with selective package builds.
@@ -355,12 +352,13 @@ Documentation lives in `packages/docs/` as markdown files with YAML frontmatter,
 
 To prevent ecosystem drift across languages, CI includes a dedicated parity job:
 
-- Setup Node/PNPM, Python 3.11 (pytest), and Go toolchain
+- Setup Node/PNPM (`.nvmrc`), Python 3.11 (pytest), and Go (`packages/aid-go/go.mod`)
 - Install workspace deps with caching
 - Run the root `test:parity` script which executes:
   - TypeScript unit/parity tests
   - Go `go test ./...`
   - Python `pytest` for `packages/aid-py`
+- Run `pnpm verify:package-claims`, which builds the packages and checks them against our docs
 
 The parity job runs on PRs and main to ensure spec compliance across TS/Py/Go. Additional jobs cover Rust/.NET/Java including PKA vectors and well-known fallback checks.
 
@@ -374,13 +372,13 @@ In addition to the parity job, CI runs language-specific build and test jobs:
   - `cargo build --locked`
   - `cargo test --locked`
 - .NET (packages/aid-dotnet)
-  - Setup .NET 8 with cache
+  - Setup .NET 9 with cache
   - `dotnet restore`
   - `dotnet build -c Release`
   - `dotnet test -c Release --no-build`
 - Java (packages/aid-java)
   - Setup JDK 21 (Temurin) with Gradle cache
-  - Use repo root Gradle wrapper from package dir: `../../gradlew build test`
+  - Run the whole suite from the repo root: `./gradlew :aid-java:test`
 
 These jobs run independently of JS/TS/Python/Go and help validate new ports as they evolve.
 

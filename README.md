@@ -208,7 +208,7 @@ This repository uses a PNPM/Turborepo monorepo structure. It contains the full s
 | [**aid-dotnet (.NET)**](./packages/aid-dotnet)                                                       | Source  | Parser + discovery + PKA + well-known; NuGet package not published yet               |
 | [**aid-java (Java)**](./packages/aid-java)                                                           | Source  | Parser + discovery + PKA + well-known; Maven Central package not published yet       |
 | [**@agentcommunity/aid-web**](./packages/web)                                                        | Private | The Next.js app for the website and workbench                                        |
-| **@agentcommunity/e2e-tests**                                                                        | Private | E2E tests validating our live showcase domains                                       |
+| **@agentcommunity/e2e-tests**                                                                        | Private | End-to-end tests against local servers                                               |
 | **(test runners)**                                                                                   | Private | Internal packages for orchestrating Python and Go tests via Turbo                    |
 
 ### Project Structure
@@ -269,7 +269,7 @@ The AID CLI follows a **clean architecture pattern** with clear separation of co
 
 ## Development
 
-**Prerequisites:** Node.js (v18.17+), PNPM (v8+)
+**Prerequisites:** Node.js (the version in `.nvmrc`), PNPM (v8+)
 
 ```bash
 # 1. Clone the repository
@@ -292,14 +292,16 @@ Thanks to Turborepo's intelligent caching, commands only rebuild what changed.
 | `pnpm build`    | Build all packages for production (with intelligent caching).    |
 | `pnpm test`     | Run the entire test suite across all languages (TS, Python, Go). |
 | `pnpm lint`     | Lint and format all code.                                        |
-| `pnpm e2e`      | Run end-to-end tests against the live showcase records.          |
+| `pnpm e2e`      | Run end-to-end tests against local servers.                      |
 | `pnpm gen`      | Regenerate constant files from the YAML contract.                |
 | `pnpm clean`    | Remove all build artifacts (`dist`, `.turbo`, etc.).             |
 
 ### CI Notes
 
-- Language CI workflows run on every PR and push because they are required checks.
+- Language CI workflows run on every PR and push because they are required checks. They do not depend on live domains.
+- Live domains, macOS and the full dependency scan are checked on a schedule and reported in GitHub issues.
 - Security Scan uses diff mode on PRs and pushes. Scheduled or manual runs scan the full repo.
+- [How CI works here](./.github/CI.md) covers every check, how to run it locally and how to add one.
 
 ### The Contract-First Workflow
 
@@ -332,7 +334,7 @@ The single source of truth for all protocol constants is `protocol/constants.yml
 
 ### Development Environment
 
-- **Node.js**: Version 18.17+ required (enforced via `engines` field and `.nvmrc`)
+- **Node.js**: Use the version in `.nvmrc` to develop. The published packages support 18.17+ (`engines` field)
 - **PNPM**: Version 8+ required for workspace support
 - **Cross-Platform**: All scripts work identically on Windows, Mac, and Linux
 - **Hot Reloading**: All packages support watch mode for rapid development

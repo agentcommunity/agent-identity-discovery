@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -22,7 +25,7 @@ jobs:
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: pnpm
 
       - name: Check generated files are up-to-date
@@ -57,33 +60,12 @@ jobs:
             --filter=@agentcommunity/e2e-tests
 
       # ---- Cross-Language Checks ----------------------------------------
-      - name: E2E Tests
+      - name: E2E Tests (loopback)
         run: pnpm e2e
-      - name: E2E PKA (aid-doctor mock)
-        run: pnpm -C packages/aid-doctor build && pnpm -C packages/e2e-tests run e2e:pka
 
-  doctor-e2e-matrix:
-    name: Doctor E2E (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    strategy:
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      # The package verifier test inside this suite builds the Python package.
+      - uses: actions/setup-python@v5
         with:
-          node-version: 20
-          cache: pnpm
-
-      - name: Build aid and aid-doctor
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm exec turbo run build --filter="@agentcommunity/aid" --filter="@agentcommunity/aid-doctor" --filter="@agentcommunity/e2e-tests"
-
-      - name: Verify doctor CLI (PKA mock e2e)
-        # Runs the full pka_e2e.ts suite (legacy aid1 + aid2 + aid2 domain-bound)
-        # against a local mock server — no external DNS required. This is the
-        # only macOS leg in CI, so it also validates cross-platform path handling.
-        run: pnpm -C packages/e2e-tests run e2e:pka
+          python-version: '3.11'
+      - name: Test the repository scripts and workflow rules
+        run: pnpm test:scripts

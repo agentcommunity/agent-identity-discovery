@@ -4,9 +4,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.sun.net.httpserver.HttpServer;
-import java.io.OutputStream;
-import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,13 +21,17 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 
 /**
  * Drives the REAL {@link Handshake} V1 PKA path against the shared {@code protocol/pka_vectors.json}
- * aid1 vectors via a local {@link HttpServer}, plus direct {@link Base58} edge-case coverage.
+ * aid1 vectors via a local {@link RawHttpServer}, plus direct {@link Base58} edge-case coverage.
  *
  * <p>This replaces the former synthetic JWS toy (which imported nothing from the production package
  * and read a private 3-entry vectors.json). It is the test the Java CI workflow runs, so it must
@@ -56,6 +61,113 @@ public class HandshakeTest {
     assertTrue(aid1Vectors >= 5, "expected the shared aid1 vectors to be exercised, found " + aid1Vectors);
   }
 
+  @Test
+  void serverSendsDateHeaderVerbatim() throws Exception {
+    try (RawHttpServer server =
+        RawHttpServer.start(
+            req -> new RawHttpServer.Response(200, Map.of("Date", "Thu, 31 Dec 2020 23:00:00 GMT")))) {
+      HttpResponse<Void> res =
+          HttpClient.newHttpClient()
+              .send(
+                  HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + "/")).GET().build(),
+                  HttpResponse.BodyHandlers.discarding());
+      assertEquals(List.of("Thu, 31 Dec 2020 23:00:00 GMT"), res.headers().allValues("date"));
+    }
+  }
+
+  @Test
+  void rawHttpServerSurfacesHandlerExceptionsAndServesManyConnections() throws Exception {
+    AtomicInteger calls = new AtomicInteger();
+    try (RawHttpServer server =
+        RawHttpServer.start(
+            req -> {
+              if (calls.incrementAndGet() == 1) throw new IllegalStateException("boom");
+              return new RawHttpServer.Response(200, Map.of());
+            })) {
+      HttpClient client = HttpClient.newHttpClient();
+      HttpRequest request =
+          HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + "/")).GET().build();
+      assertEquals(500, client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode());
+      assertEquals(200, client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode());
+      assertEquals(1, server.handlerFailures().size());
+      assertEquals("boom", server.handlerFailures().get(0).getMessage());
+    }
+  }
+
+  @Test
+  void verifiesAgainstResponseDateNotRequestDate() throws Exception {
+    // The server signs and sends a Date two seconds after the request's, so it can never equal the
+    // request Date. The handshake must verify against the response Date the server sent.
+    JsonNode vector = firstPassVector();
+    byte[] seed = Base64.getDecoder().decode(vector.get("key").get("seed_b64").asText());
+    String pka = "z" + base58Encode(ed25519PublicKeyFromSeed(seed));
+    String kid = vector.get("record").get("i").asText();
+    AtomicReference<String> requestDate = new AtomicReference<>();
+    AtomicReference<String> sentDate = new AtomicReference<>();
+    try (RawHttpServer server =
+        RawHttpServer.start(
+            req -> {
+              String date = IMF_FIXDATE.format(ZonedDateTime.now(ZoneOffset.UTC).plusSeconds(2));
+              requestDate.set(req.headers().get("date"));
+              sentDate.set(date);
+              return signedResponse(vector, seed, kid, "ed25519", System.currentTimeMillis() / 1000L, date, req);
+            })) {
+      String uri = "http://127.0.0.1:" + server.port() + "/mcp";
+      assertDoesNotThrow(() -> Handshake.performHandshake(uri, pka, kid, Duration.ofSeconds(5)));
+    }
+    assertNotEquals(requestDate.get(), sentDate.get());
+  }
+
+  @Test
+  void rejectsStaleDateHeaderWithFreshCreated() throws Exception {
+    JsonNode vector = firstPassVector();
+    byte[] seed = Base64.getDecoder().decode(vector.get("key").get("seed_b64").asText());
+    String pka = "z" + base58Encode(ed25519PublicKeyFromSeed(seed));
+    String kid = vector.get("record").get("i").asText();
+    try (RawHttpServer server =
+        RawHttpServer.start(
+            req ->
+                signedResponse(
+                    vector, seed, kid, "ed25519", System.currentTimeMillis() / 1000L,
+                    "Wed, 01 Jan 2020 00:00:00 GMT", req))) {
+      String uri = "http://127.0.0.1:" + server.port() + "/mcp";
+      AidError err =
+          assertThrows(AidError.class, () -> Handshake.performHandshake(uri, pka, kid, Duration.ofSeconds(5)));
+      assertEquals("ERR_SECURITY", err.errorCode);
+      assertEquals("HTTP Date header outside acceptance window", err.getMessage());
+    }
+  }
+
+  private static JsonNode firstPassVector() throws Exception {
+    for (JsonNode vector : loadVectors().get("vectors")) {
+      if ("aid1".equals(vector.get("record").get("v").asText()) && "pass".equals(vector.get("expect").asText())) {
+        return vector;
+      }
+    }
+    throw new IllegalStateException("no aid1 pass vector in protocol/pka_vectors.json");
+  }
+
+  /** Signs a V1 response over the given {@code date} and returns it with that exact Date header. */
+  private static RawHttpServer.Response signedResponse(
+      JsonNode vector, byte[] seed, String keyid, String alg, long created, String date, RawHttpServer.Request req) {
+    try {
+      List<String> covered = new ArrayList<>();
+      for (JsonNode c : vector.get("covered")) covered.add(c.asText());
+      String uri = "http://" + req.headers().get("host") + req.path();
+      byte[] base =
+          buildV1SignatureBase(
+              covered, created, keyid, alg, uri, req.headers().get("host"), date, req.headers().get("aid-challenge"));
+      String params = "(" + quoted(covered) + ");created=" + created + ";keyid=" + keyid + ";alg=\"" + alg + "\"";
+      Map<String, String> headers = new LinkedHashMap<>();
+      headers.put("Signature-Input", "sig=" + params);
+      headers.put("Signature", "sig=:" + base64Std(signEd25519(seed, base)) + ":");
+      headers.put("Date", date);
+      return new RawHttpServer.Response(200, headers);
+    } catch (Exception e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
   private static void runV1Vector(JsonNode vector) throws Exception {
     String id = vector.get("id").asText();
     String expect = vector.get("expect").asText();
@@ -67,66 +179,25 @@ public class HandshakeTest {
     String pka = "z" + base58Encode(publicKey);
     String recordKid = vector.get("record").get("i").asText();
 
-    List<String> covered = new ArrayList<>();
-    for (JsonNode c : vector.get("covered")) covered.add(c.asText());
     String overrideAlg = vector.has("overrideAlg") ? vector.get("overrideAlg").asText() : null;
     String overrideKeyId = vector.has("overrideKeyId") ? vector.get("overrideKeyId").asText() : null;
     boolean skewDate = "date-skew".equals(id);
     String skewHttpDate = vector.has("httpDate") ? vector.get("httpDate").asText() : null;
 
-    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    int port = server.getAddress().getPort();
-    String uri = "http://127.0.0.1:" + port + "/mcp";
+    RawHttpServer server =
+        RawHttpServer.start(
+            req -> {
+              // Pass vectors sign within the acceptance window; the date-skew vector signs a created
+              // timestamp and HTTP Date far in the past to trip the +/-300s windows.
+              long created = skewDate ? vector.get("created").asLong() : System.currentTimeMillis() / 1000L;
+              String responseDate =
+                  skewDate ? skewHttpDate : IMF_FIXDATE.format(ZonedDateTime.now(ZoneOffset.UTC));
+              String keyid = overrideKeyId != null ? overrideKeyId : recordKid;
+              String alg = overrideAlg != null ? overrideAlg : "ed25519";
+              return signedResponse(vector, seed, keyid, alg, created, responseDate, req);
+            });
+    String uri = "http://127.0.0.1:" + server.port() + "/mcp";
 
-    server.createContext(
-        "/mcp",
-        exchange -> {
-          try {
-            String challenge = exchange.getRequestHeaders().getFirst("AID-Challenge");
-            String requestDate = exchange.getRequestHeaders().getFirst("Date");
-
-            // Pass vectors sign within the acceptance window; the date-skew vector signs a created
-            // timestamp and HTTP Date far in the past to trip the +/-300s windows.
-            long created = skewDate ? vector.get("created").asLong() : System.currentTimeMillis() / 1000L;
-            String responseDate;
-            if (skewDate) {
-              responseDate = skewHttpDate;
-            } else if (requestDate != null) {
-              responseDate = requestDate;
-            } else {
-              responseDate = IMF_FIXDATE.format(ZonedDateTime.now(ZoneOffset.UTC));
-            }
-
-            String keyid = overrideKeyId != null ? overrideKeyId : recordKid;
-            String alg = overrideAlg != null ? overrideAlg : "ed25519";
-
-            String host = java.net.URI.create(uri).getAuthority();
-            byte[] base =
-                buildV1SignatureBase(covered, created, keyid, alg, uri, host, responseDate, challenge);
-            String signature = base64Std(signEd25519(seed, base));
-
-            String params =
-                "(" + quoted(covered) + ");created=" + created + ";keyid=" + keyid + ";alg=\"" + alg + "\"";
-            exchange.getResponseHeaders().set("Signature-Input", "sig=" + params);
-            exchange.getResponseHeaders().set("Signature", "sig=:" + signature + ":");
-            exchange.getResponseHeaders().set("Date", responseDate);
-            byte[] body = new byte[0];
-            exchange.sendResponseHeaders(200, body.length);
-            try (OutputStream output = exchange.getResponseBody()) {
-              output.write(body);
-            }
-          } catch (Exception e) {
-            byte[] body = String.valueOf(e.getMessage()).getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(500, body.length);
-            try (OutputStream output = exchange.getResponseBody()) {
-              output.write(body);
-            }
-          } finally {
-            exchange.close();
-          }
-        });
-
-    server.start();
     try {
       if (expectPass) {
         // V1 handshake returns false (domain binding is a v2 concept) and must not throw.
@@ -144,7 +215,7 @@ public class HandshakeTest {
         assertEquals("ERR_SECURITY", err.errorCode, id + ": " + err.getMessage());
       }
     } finally {
-      server.stop(0);
+      server.close();
     }
   }
 
