@@ -1,5 +1,6 @@
 package org.agentcommunity.aid;
 
+import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -10,9 +11,12 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -46,7 +50,7 @@ final class RawHttpServer implements AutoCloseable {
   private final ExecutorService workers;
   private final Set<Socket> open = ConcurrentHashMap.newKeySet();
   private final Thread acceptor;
-  private final java.util.List<Throwable> failures = new java.util.concurrent.CopyOnWriteArrayList<>();
+  private final List<Throwable> failures = new CopyOnWriteArrayList<>();
   private volatile boolean closed;
 
   private RawHttpServer(ServerSocket serverSocket, Function<Request, Response> handler) {
@@ -71,7 +75,7 @@ final class RawHttpServer implements AutoCloseable {
   }
 
   /** Exceptions thrown by the handler so far; each one was also answered with a 500 and printed. */
-  java.util.List<Throwable> handlerFailures() {
+  List<Throwable> handlerFailures() {
     return failures;
   }
 
@@ -97,9 +101,12 @@ final class RawHttpServer implements AutoCloseable {
   }
 
   private void serve(Socket client) {
-    try (client) {
+    // Closing the input stream closes the socket, so it is listed after the socket and closed first,
+    // once the response below has been written and flushed.
+    try (client;
+        BufferedInputStream in = new BufferedInputStream(client.getInputStream())) {
       client.setSoTimeout(READ_TIMEOUT_MS);
-      Request request = readRequest(new java.io.BufferedInputStream(client.getInputStream()));
+      Request request = readRequest(in);
       Response response;
       try {
         response = handler.apply(request);
@@ -138,7 +145,7 @@ final class RawHttpServer implements AutoCloseable {
       int colon = lines[i].indexOf(':');
       if (colon <= 0) continue;
       headers.put(
-          lines[i].substring(0, colon).trim().toLowerCase(java.util.Locale.ROOT),
+          lines[i].substring(0, colon).trim().toLowerCase(Locale.ROOT),
           lines[i].substring(colon + 1).trim());
     }
     return new Request(requestLine[0], requestLine[1], Collections.unmodifiableMap(headers));

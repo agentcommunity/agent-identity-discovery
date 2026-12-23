@@ -21,13 +21,14 @@ import { appendFileSync, existsSync, readdirSync, readFileSync, statSync, writeF
 import { basename, join } from 'node:path';
 const argv = process.argv.slice(2);
 appendFileSync(process.env.FAKE_LOG, JSON.stringify(argv) + '\\n');
-if (process.env.FAKE_FAIL) { console.error('network down'); process.exit(127); }
+if (process.env.FAKE_FAIL) { for (let i = 0; i < 40; i += 1) console.error('Scanning progress line ' + i + ' of the walk'); console.error('network down'); process.exit(127); }
 const dir = argv.at(-1);
 const ignoring = !argv.includes('--no-ignore');
 const ignored = ignoring && existsSync(join(dir, '.gitignore')) ? readFileSync(join(dir, '.gitignore'), 'utf8').split('\\n') : [];
 const skip = (process.env.FAKE_SKIP ?? '').split(',');
 const results = [];
 let found = false;
+let unreadable = false;
 function walk(d) {
   for (const name of readdirSync(d)) {
     if (name === '.git') continue;
@@ -35,7 +36,7 @@ function walk(d) {
     if (statSync(path).isDirectory()) { walk(path); continue; }
     if (!['pnpm-lock.yaml', 'go.mod', 'Directory.Build.props', 'npm-shrinkwrap.json'].includes(name) || ignored.includes(name) || skip.includes(name)) continue;
     const text = readFileSync(path, 'utf8');
-    if (text.trim() === 'CORRUPT') { console.error('Error running javascript/pnpmlock extractor: ' + path.slice(1) + ': could not extract'); continue; }
+    if (text.trim() === 'CORRUPT') { console.error('Error running javascript/pnpmlock extractor: ' + path.slice(1) + ': could not extract'); unreadable = true; continue; }
     const packages = JSON.parse(text).packages;
     console.error('Scanned ' + path + ' file and found ' + packages.length + ' packages');
     if (packages.length) results.push({ source: { path }, packages });
@@ -43,8 +44,10 @@ function walk(d) {
   }
 }
 walk(dir);
+if (process.env.FAKE_LOOKUP_ERROR) console.error('Error running vulnmatch/osvdev enricher: lookup failed: 503');
 writeFileSync(argv[argv.indexOf('--output-file') + 1], JSON.stringify({ results }));
-process.exit(found ? 1 : 0);
+// Like the real scanner: 1 when it found advisories, 127 when it only hit unreadable files, else 0.
+process.exit(found ? 1 : unreadable ? 127 : 0);
 `,
 );
 chmodSync(fake, 0o755);
@@ -136,6 +139,7 @@ test('three attempts for scanner errors, then exit 2 and no worktree left', asyn
   assert.equal(result.code, 2);
   assert.equal(result.calls.length, 3);
   assert.match(result.err, /Dependency scan could not run/);
+  assert.match(result.err, /network down/, 'the failure text comes from the end of stderr, not its progress lines');
   assertNoLeftovers(result);
 });
 
@@ -293,6 +297,44 @@ test('a scanner that cannot run on the base still fails closed', async () => {
   const result = await gate(repo, base, { FAKE_FAIL: '1' });
   assert.equal(result.code, 2);
   assert.equal(result.calls.length, 3);
+});
+
+test('an unreadable head lockfile is named and not retried, even when no advisories were found', async () => {
+  const repo = makeRepo();
+  const base = repo.commit({ 'pnpm-lock.yaml': lock(), 'go.mod': lock() });
+  repo.commit({ 'pnpm-lock.yaml': 'CORRUPT' });
+  const result = await gate(repo, base);
+  assert.equal(result.code, 2);
+  assert.match(result.err, /pnpm-lock\.yaml/);
+  assert.equal(result.calls.length, 2);
+});
+
+test('a failed advisory lookup is a failed attempt: retried, then exit 2, for base and head', async () => {
+  const repo = makeRepo();
+  const base = repo.commit({ 'pnpm-lock.yaml': lock() });
+  repo.commit({ 'pnpm-lock.yaml': lock(gating) });
+  const result = await gate(repo, base, { FAKE_LOOKUP_ERROR: '1' });
+  assert.equal(result.code, 2);
+  assert.equal(result.calls.length, 3, 'three attempts on the base, which is scanned first');
+  assert.match(result.err, /Error running vulnmatch\/osvdev enricher/);
+  assertNoLeftovers(result);
+});
+
+test('a failed lookup with partial results is not trusted, even when the partial result has advisories', async () => {
+  const repo = makeRepo();
+  const base = repo.commit({ 'README.md': 'a' });
+  repo.commit({ 'pnpm-lock.yaml': lock(gating) });
+  const result = await gate(repo, base, { FAKE_LOOKUP_ERROR: '1' });
+  assert.equal(result.code, 2, 'must not report exit 1 from partial data');
+});
+
+test('when the base was unreadable the failure says some advisories may be older than the change', async () => {
+  const repo = makeRepo();
+  const base = repo.commit({ 'pnpm-lock.yaml': 'CORRUPT', 'go.mod': lock() });
+  repo.commit({ 'pnpm-lock.yaml': lock(gating) });
+  const result = await gate(repo, base);
+  assert.equal(result.code, 1);
+  assert.match(result.out, /may be older than this change/);
 });
 
 test('full: writes a report, and refuses to when a lockfile cannot be read', async () => {

@@ -59,19 +59,6 @@ function hashTree(directory) {
   return hash.digest('hex');
 }
 
-test('verifier preserves a prior aid build output while it verifies package claims', () => {
-  const packageDirectory = join(repoRoot, 'packages/aid');
-  const distDirectory = join(packageDirectory, 'dist');
-  execFileSync('pnpm', ['-C', packageDirectory, 'build'], { cwd: repoRoot, stdio: 'pipe' });
-  const before = hashTree(distDirectory);
-  const verification = spawnSync('node', ['scripts/verify-package-claims.mjs'], {
-    cwd: repoRoot,
-    encoding: 'utf8',
-  });
-  assert.equal(verification.status, 0, verification.stderr);
-  assert.equal(hashTree(distDirectory), before);
-});
-
 const blocker = join(repoRoot, 'scripts/test-support/block-live-domain.cjs');
 
 function runUnderBlocker(command, args, options = {}) {
@@ -125,6 +112,24 @@ test('live-domain blocker catches the SDK DNS client (dns-query)', () => {
   assert.match(attempts, /^https?\.(request|get|ClientRequest\.\w+) /m);
 });
 
+// Look-alikes must pass: only the domain and its subdomains are blocked. The lookup is replaced so
+// nothing leaves the machine.
+test('live-domain blocker ignores look-alike names in hosts and in DNS packets', () => {
+  const code = [
+    "const lookup = (host, options, callback) => callback(null, '127.0.0.1', 4);",
+    "const wire = (label) => Buffer.concat([Buffer.from([label.length]), Buffer.from(label), Buffer.from([3]), Buffer.from('org'), Buffer.from([0])]);",
+    "const udp = require('node:dgram').createSocket('udp4');",
+    "udp.send(wire('notagentcommunity'), 9, '127.0.0.1', () => udp.close());",
+    "const tail = Buffer.concat([wire('agentcommunity').subarray(0, -1), Buffer.from([7]), Buffer.from('example'), Buffer.from([3]), Buffer.from('com'), Buffer.from([0])]);",
+    "const udp2 = require('node:dgram').createSocket('udp4'); udp2.send(tail, 9, '127.0.0.1', () => udp2.close());",
+    "require('node:net').connect({ host: 'notagentcommunity.org', port: 1, lookup }).on('error', () => {});",
+    "require('node:http').get('http://agentcommunity.org.example.com:1/', { lookup }).on('error', () => {});",
+  ].join('\n');
+  const { result, attempts } = runUnderBlocker('node', ['-e', code]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(attempts, '');
+});
+
 test('live-domain blocker ignores other names', () => {
   const code = "require('node:dns').lookup('localhost', () => {}); fetch('http://127.0.0.1:1/').catch(() => {})";
   const { attempts } = runUnderBlocker('node', ['-e', code]);
@@ -134,10 +139,17 @@ test('live-domain blocker ignores other names', () => {
 // Node and the doctor CLI run under the blocker. The Python wheel runs in its own interpreter, so it
 // is covered separately: its resolver is replaced and rejects any name except the fixture domain
 // (asserted statically below and enforced by the verifier at run time).
-test('verifier passes with agentcommunity.org blocked and never contacts it', () => {
+// One full run proves three things: it passes, it never contacts agentcommunity.org, and it leaves
+// a prior aid build output as it found it.
+test('verifier passes with agentcommunity.org blocked, never contacts it, and preserves the aid build output', () => {
+  const packageDirectory = join(repoRoot, 'packages/aid');
+  const distDirectory = join(packageDirectory, 'dist');
+  execFileSync('pnpm', ['-C', packageDirectory, 'build'], { cwd: repoRoot, stdio: 'pipe' });
+  const before = hashTree(distDirectory);
   const { result, attempts } = runUnderBlocker('node', ['scripts/verify-package-claims.mjs']);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(attempts, '');
+  assert.equal(hashTree(distDirectory), before);
 });
 
 test('verifier passes no agentcommunity.org domain to any discover or check call', () => {

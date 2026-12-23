@@ -415,6 +415,37 @@ function extractorErrors(stderr) {
 }
 
 /**
+ * Log lines that mean the scan may be incomplete for a reason no file explains. OSV-Scanner 2.8.1
+ * logs "Error running <plugin> <type>: ..." for every plugin that did not succeed
+ * (pkg/osvscanner/scan.go), where the type is extractor, enricher, detector, annotator or plugin.
+ * Only extractor errors name an unreadable file. An enricher error is a failed advisory lookup:
+ * the scanner may still exit 1 with partial results, which must not be trusted. It also logs, and
+ * carries on, when it cannot read or ignores the config file (our exceptions would not apply).
+ */
+function incompleteScan(stderr) {
+  const lines = String(stderr).split('\n');
+  const found = [];
+  lines.forEach((line, index) => {
+    const running = line.startsWith('Error running ');
+    if (running && /^Error running \S+ extractor:/.test(line)) return;
+    if (!running && !/^(Failed to read config file|Ignored invalid config file)/.test(line)) return;
+    found.push(line.trim());
+    for (let next = index + 1; next < lines.length && /^\s+\S/.test(lines[next]); next += 1) {
+      found.push(lines[next].trim());
+    }
+  });
+  return found.map((entry) => clean(entry, 200));
+}
+
+/** The part of the scanner's stderr that explains a failure: its error lines, else the end. */
+function failureText(stderr) {
+  const lines = String(stderr).split('\n');
+  const errors = lines.filter((line) => /^(Error running |\s+\S+: |Failed |Ignored invalid)/.test(line));
+  const text = errors.length > 0 ? errors.join(' | ') : lines.filter(Boolean).slice(-5).join(' | ');
+  return clean(text, 500);
+}
+
+/**
  * The scanner logs, rather than fails, when it cannot read a file, and it skips files it
  * was not asked about. Either would leave a hole in the gate, so every tracked file it is
  * expected to read must show up as scanned, and no extractor may have reported an error.
@@ -482,7 +513,17 @@ export async function scan(
           if (typeof error?.code !== 'number') throw error;
           code = error.code;
           stderr = error.stderr ?? '';
-          if (code !== 1) throw new Error(`osv-scanner exited with ${code}: ${clean(stderr, 300)}`);
+          // 1 means advisories were found. 127 is also a result when it only hit unreadable files
+          // (and found nothing): the result file exists and every error names an extractor.
+          const unreadableOnly =
+            code === 127 && existsSync(outFile) && /^Error running \S+ extractor:/m.test(stderr);
+          if (code !== 1 && !unreadableOnly) {
+            throw new Error(`osv-scanner exited with ${code}: ${failureText(stderr)}`);
+          }
+        }
+        const incomplete = incompleteScan(stderr);
+        if (incomplete.length > 0) {
+          throw new Error(`osv-scanner reported an incomplete scan: ${incomplete.slice(0, 5).join(' | ')}`);
         }
         if (!existsSync(outFile)) throw new Error(`osv-scanner (exit ${code}) wrote no result`);
         const result = JSON.parse(readFileSync(outFile, 'utf8'));
@@ -617,6 +658,11 @@ export async function runDiff(
     if (gating.length === 0) return 0;
     log('This change introduces gating advisories:');
     for (const advisory of gating) log(`  ${describe(advisory)}`);
+    if ((baseScan.unreadable ?? []).length > 0) {
+      log(
+        'The merge base had unreadable dependency files, so some advisories listed above may be older than this change.',
+      );
+    }
     log('Upgrade the dependency, or add a time-limited exception to osv-scanner.toml with a reason.');
     return 1;
   } finally {

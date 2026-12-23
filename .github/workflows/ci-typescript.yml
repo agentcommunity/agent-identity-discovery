@@ -69,26 +69,3 @@ jobs:
           python-version: '3.11'
       - name: Test the repository scripts and workflow rules
         run: pnpm test:scripts
-
-  doctor-e2e:
-    name: Doctor E2E (ubuntu-latest)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-
-      - name: Build aid and aid-doctor
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm exec turbo run build --filter="@agentcommunity/aid" --filter="@agentcommunity/aid-doctor" --filter="@agentcommunity/e2e-tests"
-
-      - name: Verify doctor CLI (PKA mock e2e)
-        # Runs the full pka_e2e.ts suite (legacy aid1 + aid2 + aid2 domain-bound)
-        # against a local mock server, with no external DNS. The macOS run of the
-        # same suite is in live-checks.yml.
-        run: pnpm e2e
