@@ -1,4 +1,3 @@
-import React from 'react';
 import { ExternalLink, Shield, User, Code } from 'lucide-react';
 import type { AgentCard } from '@/hooks/use-connection';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Button } from './button';
 import { Check, Copy } from 'lucide-react';
 import { cn } from '@/lib/utils';

@@ -1,7 +1,6 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { WebSocketClientTransport } from '@modelcontextprotocol/sdk/client/websocket.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { ProtocolHandler, ProtocolHandlerOptions, ProtocolResult } from '../types';
 
 /** Minimal superset of the SDK's Transport with header helpers */
@@ -28,7 +27,7 @@ export class MCPHandler implements ProtocolHandler {
       const transport = this.createTransport(url, auth);
       const client = new Client({ name: 'aid-discovery-web', version: '1.0.0' });
 
-      await client.connect(transport as unknown as Transport);
+      await client.connect(transport);
       const toolsResult = await client.listTools();
       await client.close();
 

@@ -109,7 +109,7 @@ export function useDiscovery() {
       const libResult = await discover(domain);
       const lookupTime = Date.now() - startTime;
 
-      const parsed = libResult.record as unknown as AidRecord & { uri: string };
+      const parsed = libResult.record;
       const resultUri = new URL(parsed.uri);
       const reconstructedTxt = Object.entries(libResult.record)
         .map(([k, v]) => `${k}=${v as string}`)

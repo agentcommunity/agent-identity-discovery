@@ -1,4 +1,3 @@
-import React from 'react';
 import { Plug, ExternalLink, Terminal, BookOpen, ChevronDown } from 'lucide-react';
 import { ToolCallBlock } from '../tool-call-block';
 import type { DiscoveryResult } from '@/hooks/use-discovery';
@@ -271,11 +270,7 @@ export function ConnectionToolBlock({
           <AuthPrompts
             error={result.error}
             uri={discoveryResult?.ok ? String(discoveryResult.value?.record?.uri ?? '') : undefined}
-            authHint={
-              discoveryResult?.ok
-                ? (discoveryResult.value?.record?.auth as string | undefined)
-                : undefined
-            }
+            authHint={discoveryResult?.ok ? discoveryResult.value?.record?.auth : undefined}
             onProvideAuth={onProvideAuth}
           />
         )}

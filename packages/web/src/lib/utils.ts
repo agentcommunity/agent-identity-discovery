@@ -67,7 +67,7 @@ export async function fetchAidVersion(): Promise<string> {
       typeof data === 'object' &&
       data !== null &&
       'version' in data &&
-      typeof (data as { version: unknown }).version === 'string' &&
+      typeof data.version === 'string' &&
       (data as { version: string }).version.trim() !== ''
     ) {
       return (data as { version: string }).version;

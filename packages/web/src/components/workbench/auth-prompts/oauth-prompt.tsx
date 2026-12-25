@@ -1,4 +1,3 @@
-import React from 'react';
 import { Shield, ExternalLink } from 'lucide-react';
 
 interface OAuthPromptProps {

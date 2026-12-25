@@ -34,9 +34,7 @@ export class LiveDatasource implements Datasource {
             recordType: 'TXT',
             source: 'DNS-over-HTTPS',
             txtRecord: reconstructedTxt,
-            pka: record.pka
-              ? buildPkaMetadata(record as Parameters<typeof buildPkaMetadata>[0], libResult)
-              : undefined,
+            pka: record.pka ? buildPkaMetadata(record, libResult) : undefined,
           },
         },
       };
@@ -103,7 +101,7 @@ export class LiveDatasource implements Datasource {
             capabilities: [],
             guidance: raw.guidance,
             agentCard: raw.agentCard,
-            security: raw.security as HandshakeSuccessData['security'],
+            security: raw.security,
           },
         };
       }
@@ -130,7 +128,7 @@ export class LiveDatasource implements Datasource {
               | 'generic'
               | undefined,
           ),
-        } as HandshakeResult;
+        };
       }
 
       return { ok: false, error: new Error(raw.error || 'Handshake failed') };
