@@ -60,9 +60,12 @@ locals {
     }
   }
 
-  # Production records that are not showcase examples. The workflow purges every
-  # `_agent.*` TXT record before each apply, which includes the apex
-  # `_agent.agentcommunity.org`, so the apex must be created here or it disappears.
+  # Marks the records Terraform owns. The workflow deletes only records with this comment
+  # or a planned name, and stops at any other. Same text in scripts/purge-managed-dns.mjs.
+  managed_comment = "Managed by showcase/terraform"
+
+  # Production records that are not showcase examples. Every live `_agent.*` record must be
+  # declared here or in the examples, or the workflow stops.
   # Keep it identical to https://agentcommunity.org/.well-known/agent.
   production_records = {
     apex = {
@@ -90,7 +93,8 @@ resource "cloudflare_record" "showcase" {
   # The 'name' is the subdomain part (e.g. _agent.simple)
   name = each.value.name
 
-  type  = "TXT"
-  value = each.value.value
-  ttl   = var.record_ttl
+  type    = "TXT"
+  value   = each.value.value
+  ttl     = var.record_ttl
+  comment = local.managed_comment
 }

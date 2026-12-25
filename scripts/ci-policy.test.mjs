@@ -24,25 +24,6 @@ const requiredChecks = [
   ),
 ];
 
-// Actions that were unpinned before the pinning rule. Do not add to this list; pin instead.
-const unpinnedBeforeRule = new Set([
-  'ci-docs-authority.yml pnpm/action-setup@v4',
-  'ci-java.yml gradle/actions/wrapper-validation@v3',
-  'ci-parity.yml pnpm/action-setup@v4',
-  'ci-rust.yml Swatinem/rust-cache@v2',
-  'ci-rust.yml dtolnay/rust-toolchain@stable',
-  'ci-typescript.yml pnpm/action-setup@v4',
-  'release.yml pnpm/action-setup@v4',
-  'release.yml pypa/gh-action-pypi-publish@release/v1',
-  'security.yml CycloneDX/gh-node-module-generatebom@v1',
-  'security.yml github/codeql-action/analyze@v3',
-  'security.yml github/codeql-action/autobuild@v3',
-  'security.yml github/codeql-action/init@v3',
-  'security.yml pnpm/action-setup@v4',
-  'security.yml trufflesecurity/trufflehog@v3.90.0',
-  'showcase-dns.yml hashicorp/setup-terraform@v4',
-]);
-
 function triggers(workflow) {
   if (typeof workflow.on === 'string') return { [workflow.on]: null };
   if (Array.isArray(workflow.on)) return Object.fromEntries(workflow.on.map((name) => [name, null]));
@@ -162,7 +143,6 @@ test('every required check still runs on every pull request to main', () => {
 test('actions from outside actions/* are pinned to a commit', () => {
   for (const { workflow, step } of steps) {
     if (!step.uses || /^(actions\/|\.\/)/.test(step.uses)) continue;
-    if (unpinnedBeforeRule.has(`${workflow.file} ${step.uses}`)) continue;
     assert.match(step.uses, /@[0-9a-f]{40}$/, `${workflow.file}: ${step.uses}`);
   }
 });
