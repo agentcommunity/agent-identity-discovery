@@ -64,7 +64,7 @@ jobs:
         run: pnpm e2e
 
       # The package verifier test inside this suite builds the Python package.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
       - name: Test the repository scripts and workflow rules
