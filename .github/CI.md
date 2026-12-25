@@ -126,6 +126,6 @@ First ask: can this fail when nobody changed the code?
 Then keep to these rules. `scripts/ci-policy.test.mjs` tests most of them:
 
 - Set `permissions` in every workflow, with only what it needs. Only jobs that report issues get `issues: write`, and a pull request must not be able to start them.
-- Pin actions from outside `actions/*` to a full commit SHA.
+- Pin actions from outside `actions/*` to a full commit SHA, with the version in a comment (`# v4.3.0`). Dependabot updates both.
 - Do not write a Node or Go version in a workflow. Node comes from `.nvmrc`, Go from `packages/aid-go/go.mod`. The release workflow is the one exception, because npm publishing needs a newer Node.
 - To make a check required, a maintainer must add its name to the branch rules. Add it to the list in `scripts/ci-policy.test.mjs` too.
