@@ -23,26 +23,30 @@ To add, change, or remove a showcase record:
 1. Edit `protocol/examples.yml` at the repo root.
 2. Run `pnpm gen` from the repo root. This regenerates `examples.tf` here, plus the parallel TypeScript constants used by the web workbench.
 3. Commit both files. Open a PR. CI runs `terraform plan` against your branch (read-only — no CF changes).
-4. On merge to `main`, the [`Showcase DNS`](../../.github/workflows/showcase-dns.yml) workflow purges the existing `_agent.*` TXT records and recreates the full set fresh.
+4. On merge to `main`, the [`Showcase DNS`](../../.github/workflows/showcase-dns.yml) workflow deletes the `_agent.*` TXT records it owns and recreates the full set.
 
 ## The purge-then-recreate cycle
 
-Terraform state is **not** persisted between CI runs (no remote backend). On every push, terraform starts from an empty state file. To keep that empty state honest, the workflow first deletes every `_agent.*` TXT record in the zone via the Cloudflare API, then runs `terraform apply` to create the full set from `examples.yml` in one shot.
+Terraform state is **not** persisted between CI runs (no remote backend). On every push, terraform starts from an empty state file. To keep that empty state honest, the workflow first makes a plan, then deletes the live `_agent.*` TXT records that Terraform owns ([`scripts/purge-managed-dns.mjs`](../../scripts/purge-managed-dns.mjs)), then applies the plan to create the full set.
+
+Terraform owns a record if its name is in the plan, or if it carries the comment `Managed by showcase/terraform`, which Terraform puts on every record it creates. The comment is how a record you removed from the config still gets cleaned up.
+
+**A record nobody declared stops the workflow.** If a live `_agent.*` TXT record is not Terraform's, for example because somebody added it in the Cloudflare dashboard, the run fails before it deletes anything and names the record. Pull requests that touch this directory make the same check. To fix it, add the record to `production_records` in `main.tf`, or delete it in Cloudflare.
 
 This sounds wasteful but is actually the cleanest option for a small showcase zone:
 
 - **Self-healing.** Orphaned records, content drift, accidental duplicates — all gone every push.
 - **No new infrastructure.** Uses only the existing `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ZONE_ID` GitHub secrets.
-- **`examples.yml` is the truth.** Whatever's in YAML is what's in DNS, with no possibility of drift.
+- **The config is the truth.** Whatever is in `examples.yml` and `production_records` is what is in DNS.
 
 The previous strategy (`allow_overwrite = true` on the cloudflare_record resource) silently produced duplicate TXT records whenever a record's content changed, which then tripped the spec §2.3 "more than one valid AID record" ambiguity rule. See [#135](https://github.com/agentcommunity/agent-identity-discovery/pull/135) for the full root cause and the fix.
 
-**The apex record is managed here too.** The purge step deletes every TXT record whose name starts with `_agent.`, and that includes the apex `_agent.agentcommunity.org` that `agentcommunity.org` itself publishes. Terraform only recreates what it knows about, so before the apex was declared in `main.tf` (the `production_records` local) any run of this workflow removed it. It is now declared there and recreated on every apply, with the same content that `https://agentcommunity.org/.well-known/agent` serves. If you change one, change the other. Because the purge matches the apex name, repeated applies cannot leave a duplicate apex record.
+**The apex record is managed here too.** `_agent.agentcommunity.org`, which `agentcommunity.org` itself publishes, is declared in `main.tf` (the `production_records` local) with the same content that `https://agentcommunity.org/.well-known/agent` serves. If you change one, change the other.
 
 **Operational caveats:**
 
 - Cloudflare record IDs rotate on every push. Don't reference them externally.
-- Between the purge and the end of the apply, every `_agent.*` record is missing, including the apex `_agent.agentcommunity.org`. The workflow runs `terraform plan` after the purge and applies with `-parallelism=2`, so this window lasts from tens of seconds up to a few minutes, not sub-second. Resolvers with a cached answer ride through it only for the 360s TTL.
+- Between the purge and the end of the apply, every `_agent.*` record is missing, including the apex `_agent.agentcommunity.org`. The window is usually about 10 seconds, but can be longer if Cloudflare is slow. Resolvers with a cached answer ride through it only for the 360s TTL.
 - If the apply fails after the purge succeeded, the records stay missing, apex included, until the workflow runs again. Re-run it promptly with `gh workflow run "Showcase DNS" --ref main`.
 - Workflow runs only when files under `showcase/terraform/**` change. Editing `protocol/examples.yml` alone is not enough — `pnpm gen` must commit the regenerated `examples.tf`.
 
