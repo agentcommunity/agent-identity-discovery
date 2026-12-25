@@ -1,4 +1,3 @@
-import React from 'react';
 import { Search, ChevronDown } from 'lucide-react';
 import { AID_GENERATOR_URL } from '@/lib/constants';
 import { ToolCallBlock } from '../tool-call-block';

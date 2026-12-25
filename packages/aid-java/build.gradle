@@ -15,6 +15,11 @@ java {
   toolchain { languageVersion = JavaLanguageVersion.of(21) }
 }
 
+// Set explicitly: otherwise a Gradle update changes it and the lockfile rejects the build.
+jacoco {
+  toolVersion = "0.8.13"
+}
+
 dependencies {
   implementation("com.fasterxml.jackson.core:jackson-databind:2.23.1")
   testImplementation(platform("org.junit:junit-bom:5.10.2"))

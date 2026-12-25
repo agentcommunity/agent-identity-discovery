@@ -1,4 +1,3 @@
-import React from 'react';
 import { AuthPrompt } from './auth-prompt';
 import { PatPrompt } from './pat-prompt';
 import { OAuthPrompt } from './oauth-prompt';

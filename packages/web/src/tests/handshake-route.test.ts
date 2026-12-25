@@ -31,9 +31,7 @@ describe('POST /api/handshake', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     // Any stray probe fetch in these tests should be a no-op, not a real call.
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(null, { status: 200 }) as unknown as Response,
-    );
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 200 }));
   });
 
   afterEach(() => {

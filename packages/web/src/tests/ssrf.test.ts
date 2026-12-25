@@ -60,7 +60,7 @@ describe('safeDiscoveryFetch', () => {
 
   it('returns the response when there is no redirect', async () => {
     const ok = new Response('hi', { status: 200 });
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(ok as unknown as Response);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(ok);
 
     const res = await safeDiscoveryFetch('https://example.com/.well-known/agent.json');
     expect(res.status).toBe(200);
@@ -78,9 +78,9 @@ describe('safeDiscoveryFetch', () => {
         new Response(null, {
           status: 302,
           headers: { location: 'https://other.example.com/card.json' },
-        }) as unknown as Response,
+        }),
       )
-      .mockResolvedValueOnce(new Response('{}', { status: 200 }) as unknown as Response);
+      .mockResolvedValueOnce(new Response('{}', { status: 200 }));
 
     const res = await safeDiscoveryFetch('https://example.com/card.json');
     expect(res.status).toBe(200);
@@ -92,7 +92,7 @@ describe('safeDiscoveryFetch', () => {
       new Response(null, {
         status: 302,
         headers: { location: 'http://169.254.169.254/latest/meta-data/' },
-      }) as unknown as Response,
+      }),
     );
 
     await expect(safeDiscoveryFetch('https://example.com/card.json')).rejects.toThrow(
