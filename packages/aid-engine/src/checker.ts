@@ -200,8 +200,10 @@ export async function runCheck(domain: string, opts: CheckOptions): Promise<Doct
         }
       } catch (e) {
         const err = e as AidError;
-        report.tls.checked = true;
-        report.tls.valid = false;
+        // A refused redirect still fails the check, but says nothing about a certificate nobody read
+        const inspected = opts.inspectTls !== false;
+        report.tls.checked = inspected;
+        report.tls.valid = inspected ? false : null;
         report.record.errors.push({ code: err.errorCode ?? 'ERR_SECURITY', message: err.message });
         report.exitCode = err instanceof AidError ? err.code : 1003;
         return report;

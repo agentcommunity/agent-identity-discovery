@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { performPKAHandshake } from '@agentcommunity/aid';
+import { enforceRedirectPolicy, performPKAHandshake } from '@agentcommunity/aid';
 
 let nextDiscovery: any;
 
@@ -109,6 +109,17 @@ describe('runCheck on runtimes that cannot read a certificate', () => {
     expect(report.tls).toMatchObject({ checked: false, valid: null });
     expect(report.pka).toMatchObject({ attempted: true, verified: true });
     expect(report.record.errors).toEqual([]);
+  });
+
+  it('still refuses a redirect, without calling the certificate invalid', async () => {
+    vi.mocked(enforceRedirectPolicy).mockRejectedValueOnce(new Error('Cross-origin redirect'));
+
+    const report = await runCheck('example.com', { ...options, inspectTls: false });
+
+    expect(report.tls).toMatchObject({ checked: false, valid: null });
+    expect(report.record.errors).toHaveLength(1);
+    expect(report.pka.attempted).toBe(false);
+    expect(report.exitCode).toBe(1003);
   });
 
   it('inspects TLS and fails closed by default', async () => {

@@ -119,7 +119,10 @@ describe('MCPHandler', () => {
     fetchMock.mockImplementation(mcpServer);
 
     expect(result.success).toBe(false);
-    for (const [url] of fetchMock.mock.calls) {
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(0);
+    for (const [url, init] of fetchMock.mock.calls) {
+      expect(new Headers(init?.headers).get('x-api-key')).toBe('test-value');
+      expect(init?.redirect).toBe('manual');
       expect(new URL(url).origin).toBe('https://mcp.example.com');
     }
   });

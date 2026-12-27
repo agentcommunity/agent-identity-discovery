@@ -137,8 +137,8 @@ export interface CheckOptions {
   showDetails?: boolean;
   /**
    * Inspect the endpoint's TLS certificate. Default: true. Set it to false on runtimes that cannot
-   * read a peer certificate, such as Cloudflare Workers: `tls` then reports "not checked" and the
-   * remaining checks still run.
+   * read a peer certificate, such as Cloudflare Workers: `tls` then reports "not checked". The
+   * redirect policy and all other checks still apply.
    */
   inspectTls?: boolean;
   dumpWellKnownPath?: string | null;
