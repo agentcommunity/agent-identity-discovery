@@ -190,7 +190,7 @@ async function fetchWellKnown(
   try {
     const res = await fetch(url, {
       signal: controller.signal,
-      redirect: 'error',
+      redirect: 'manual', // refused below; Workers do not support 'error'
     });
     if (!res.ok) {
       throw new AidError('ERR_FALLBACK_FAILED', `Well-known HTTP ${res.status}`);

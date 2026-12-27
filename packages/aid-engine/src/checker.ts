@@ -175,8 +175,8 @@ export async function runCheck(domain: string, opts: CheckOptions): Promise<Doct
     if (!skipSecurity && record.proto !== 'local' && record.proto !== 'zeroconf') {
       try {
         await enforceRedirectPolicy(record.uri, opts.timeoutMs);
-        // Only perform TLS inspection for HTTPS URLs
-        if (record.uri.startsWith('https://')) {
+        // Only perform TLS inspection for HTTPS URLs, where the runtime can do it
+        if (record.uri.startsWith('https://') && opts.inspectTls !== false) {
           const tlsInfo = await inspectTls(record.uri, opts.timeoutMs);
           report.tls.checked = true;
           report.tls.valid = true;
@@ -194,7 +194,7 @@ export async function runCheck(domain: string, opts: CheckOptions): Promise<Doct
             });
           }
         } else {
-          // Skip TLS for HTTP URLs
+          // Not inspected, so neither valid nor invalid
           report.tls.checked = false;
           report.tls.valid = null;
         }

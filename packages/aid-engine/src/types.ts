@@ -41,13 +41,7 @@ export interface QueriedBlock {
     contentType: string | null;
     byteLength: number | null;
     status:
-      | 'ok'
-      | 'not_found'
-      | 'http_error'
-      | 'bad_content_type'
-      | 'invalid_json'
-      | 'oversize'
-      | null;
+      'ok' | 'not_found' | 'http_error' | 'bad_content_type' | 'invalid_json' | 'oversize' | null;
     snippet: string | null;
   };
 }
@@ -141,6 +135,12 @@ export interface CheckOptions {
   domainBindingPolicy?: 'off' | 'prefer' | 'require';
   previousSecurity?: PreviousSecurityState;
   showDetails?: boolean;
+  /**
+   * Inspect the endpoint's TLS certificate. Default: true. Set it to false on runtimes that cannot
+   * read a peer certificate, such as Cloudflare Workers: `tls` then reports "not checked" and the
+   * remaining checks still run.
+   */
+  inspectTls?: boolean;
   dumpWellKnownPath?: string | null;
   checkDowngrade?: boolean;
   previousCacheEntry?: CacheEntry;

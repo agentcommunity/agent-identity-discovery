@@ -59,8 +59,8 @@
     },
     {
       "path": "Tooling/aid_engine.md",
-      "bytes": 6915,
-      "sha256": "f9c33f3ab54ab78d3dddc4d45ddf7994368056e0cb271548e057f14d4e6355ea"
+      "bytes": 7022,
+      "sha256": "fc0352a0efb28ff4c3dc859ac63e9e90ca2fb44ed455c0159ca09eb269d28505"
     },
     {
       "path": "Tooling/conformance.md",
@@ -109,8 +109,8 @@
     },
     {
       "path": "quickstart/quickstart_browser.md",
-      "bytes": 1198,
-      "sha256": "2ed22da6d3ebbaa1279ab8b3c1c71854e6607dfc6074fef1e3cc3537f4461d04"
+      "bytes": 1373,
+      "sha256": "a26799d823850110b066b6f15084e73861217ed741c77fc276f256cacb08b4f4"
     },
     {
       "path": "quickstart/quickstart_dotnet.md",
@@ -163,5 +163,5 @@
       "sha256": "b408f211315546130b69cd3939ccbc2f4697a356acaea25864dab21041691cc1"
     }
   ],
-  "aggregateSha256": "0455ab7e272213bdd7ebe650d792e6df17d44364a01299bcaba479f646b84b90"
+  "aggregateSha256": "39712bf9d244c4cf7a20895c4718763ddaa4f66e096529fb9617fe7c0430c13f"
 }

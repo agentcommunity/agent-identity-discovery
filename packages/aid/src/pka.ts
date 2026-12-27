@@ -165,6 +165,13 @@ type FetchLike = (
   },
 ) => Promise<FetchResponse>;
 
+/** Browsers report an unfollowed redirect as an opaque response with status 0. */
+function refuseRedirect(res: FetchResponse): void {
+  if (res.status === 0 || (res.status >= 300 && res.status < 400)) {
+    throw new AidError('ERR_SECURITY', 'PKA redirects are not allowed');
+  }
+}
+
 // Base58btc alphabet
 const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 const B58_MAP = new Map<string, number>(Array.from(B58).map((c, i) => [c, i]));
@@ -694,8 +701,9 @@ async function performV1PKAHandshake(
       'AID-Challenge': challenge,
       Date: date,
     },
-    redirect: 'error',
+    redirect: 'manual', // refused below; Workers do not support 'error'
   });
+  refuseRedirect(res);
   if (!res.ok) throw new AidError('ERR_SECURITY', `Handshake HTTP ${res.status}`);
 
   const { covered, created, keyid, keyidRaw, alg, signature, responseDate } =
@@ -764,15 +772,13 @@ async function performV2PKAHandshake(
         'Cache-Control': 'no-store',
         ...(canonicalDomain !== undefined ? { [AID_DOMAIN_HEADER]: canonicalDomain } : {}),
       },
-      redirect: 'error',
+      redirect: 'manual', // refused below; Workers do not support 'error'
     });
   } catch (error) {
     throw new AidError('ERR_SECURITY', error instanceof Error ? error.message : String(error));
   }
 
-  if (res.status >= 300 && res.status < 400) {
-    throw new AidError('ERR_SECURITY', 'PKA redirects are not allowed');
-  }
+  refuseRedirect(res);
   if (!hasNoStoreDirective(res.headers.get('Cache-Control') || res.headers.get('cache-control'))) {
     throw new AidError('ERR_SECURITY', 'PKA response must include Cache-Control: no-store');
   }

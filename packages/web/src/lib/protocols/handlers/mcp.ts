@@ -1,16 +1,12 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { WebSocketClientTransport } from '@modelcontextprotocol/sdk/client/websocket.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import {
+  StreamableHTTPClientTransport,
+  StreamableHTTPError,
+} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/cfworker';
+import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { ProtocolHandler, ProtocolHandlerOptions, ProtocolResult } from '../types';
-
-/** Minimal superset of the SDK's Transport with header helpers */
-interface HeaderCapableTransport {
-  start: () => Promise<void>;
-  close: () => Promise<void>;
-  send: (...args: unknown[]) => Promise<void>;
-  setHeaders?: (headers: Record<string, string>) => void;
-  headers?: Record<string, string>;
-}
 
 /**
  * MCP protocol handler - performs MCP SDK handshake
@@ -25,7 +21,11 @@ export class MCPHandler implements ProtocolHandler {
     try {
       const url = new URL(uri);
       const transport = this.createTransport(url, auth);
-      const client = new Client({ name: 'aid-discovery-web', version: '1.0.0' });
+      const client = new Client(
+        { name: 'aid-discovery-web', version: '1.0.0' },
+        // The SDK's default validator (Ajv) generates code at runtime, which Cloudflare Workers forbid.
+        { jsonSchemaValidator: new CfWorkerJsonSchemaValidator() },
+      );
 
       await client.connect(transport);
       const toolsResult = await client.listTools();
@@ -48,7 +48,9 @@ export class MCPHandler implements ProtocolHandler {
       };
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : String(error);
-      const needsAuth = /401|403|unauthori[sz]ed/i.test(msg);
+      // Servers word their refusals freely, so trust the HTTP status before the message.
+      const status = error instanceof StreamableHTTPError ? error.code : undefined;
+      const needsAuth = status === 401 || status === 403 || /401|403|unauthori[sz]ed/i.test(msg);
 
       if (needsAuth) {
         return {
@@ -68,26 +70,16 @@ export class MCPHandler implements ProtocolHandler {
     }
   }
 
-  private createTransport(url: URL, auth?: ProtocolHandlerOptions['auth']): HeaderCapableTransport {
-    const transport: HeaderCapableTransport = url.protocol.startsWith('ws')
-      ? (new WebSocketClientTransport(url) as unknown as HeaderCapableTransport)
-      : (new StreamableHTTPClientTransport(url) as unknown as HeaderCapableTransport);
+  private createTransport(url: URL, auth?: ProtocolHandlerOptions['auth']): Transport {
+    // A WebSocket client cannot set request headers, so credentials only apply to HTTP.
+    if (url.protocol.startsWith('ws')) return new WebSocketClientTransport(url);
 
-    if (!auth) return transport;
+    const headers: Record<string, string> = {};
+    if (auth?.bearer) headers.Authorization = 'Bearer ' + auth.bearer;
+    if (auth?.basic) headers.Authorization = 'Basic ' + auth.basic;
+    if (auth?.apikey) headers['x-api-key'] = auth.apikey;
 
-    const hdrs: Record<string, string> = {};
-    if (auth.bearer) hdrs.Authorization = 'Bearer ' + auth.bearer;
-    if (auth.basic) hdrs.Authorization = 'Basic ' + auth.basic;
-    if (auth.apikey) hdrs['x-api-key'] = auth.apikey;
-
-    if (Object.keys(hdrs).length === 0) return transport;
-
-    if (typeof transport.setHeaders === 'function') {
-      transport.setHeaders(hdrs);
-    } else {
-      transport.headers = transport.headers ? { ...transport.headers, ...hdrs } : { ...hdrs };
-    }
-
-    return transport;
+    // The SDK follows redirects only within the same origin, so credentials stay with this server.
+    return new StreamableHTTPClientTransport(url, { requestInit: { headers } });
   }
 }

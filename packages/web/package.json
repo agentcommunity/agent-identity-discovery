@@ -33,6 +33,7 @@
   "dependencies": {
     "@agentcommunity/aid": "workspace:*",
     "@agentcommunity/aid-engine": "workspace:*",
+    "@cfworker/json-schema": "^4.2.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@radix-ui/react-collapsible": "^1.1.11",
     "@radix-ui/react-context-menu": "^2.2.15",

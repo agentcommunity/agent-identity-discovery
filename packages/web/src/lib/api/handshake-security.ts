@@ -14,6 +14,8 @@ export const getSecurityInfo = async (
       allowFallback: true,
       wellKnownTimeoutMs: 1500,
       showDetails: true,
+      // Workers cannot read a server's certificate, and a failed attempt would skip the PKA check.
+      inspectTls: false,
     });
 
     return {

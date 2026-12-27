@@ -50,6 +50,7 @@ vi.mock('./protoProbe', () => ({
 
 import { runCheck } from './checker';
 import { runBaseDiscovery } from './dns';
+import { inspectTls } from './tls_inspect';
 import type { CacheEntry } from './types';
 
 const ZERO_JWK_X = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
@@ -88,6 +89,36 @@ function previousAid2(overrides: Partial<CacheEntry> = {}): CacheEntry {
     ...overrides,
   };
 }
+
+describe('runCheck on runtimes that cannot read a certificate', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    nextDiscovery = discovery({
+      v: 'aid2',
+      uri: 'https://api.example.com/mcp',
+      proto: 'mcp',
+      pka: ZERO_JWK_X,
+    });
+  });
+  const options = { timeoutMs: 1, allowFallback: true, wellKnownTimeoutMs: 1 };
+
+  it('reports TLS as not checked and still verifies PKA with inspectTls: false', async () => {
+    const report = await runCheck('example.com', { ...options, inspectTls: false });
+
+    expect(inspectTls).not.toHaveBeenCalled();
+    expect(report.tls).toMatchObject({ checked: false, valid: null });
+    expect(report.pka).toMatchObject({ attempted: true, verified: true });
+    expect(report.record.errors).toEqual([]);
+  });
+
+  it('inspects TLS and fails closed by default', async () => {
+    vi.mocked(inspectTls).mockRejectedValueOnce(new Error('TLS timeout'));
+    const report = await runCheck('example.com', options);
+
+    expect(report.tls).toMatchObject({ checked: true, valid: false });
+    expect(report.pka.attempted).toBe(false);
+  });
+});
 
 describe('runCheck security-state downgrade cache', () => {
   beforeEach(() => {
