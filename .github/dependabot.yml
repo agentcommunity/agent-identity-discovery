@@ -1,4 +1,5 @@
-# Weekly version updates, one grouped pull request per ecosystem for minor and patch updates.
+# Weekly version updates, one grouped pull request per ecosystem for minor and patch updates, and
+# for GitHub Actions also for major ones.
 # Dependabot alerts are a repository setting (Settings > Advanced Security), not part of this file.
 # The dependency policy in osv-scanner.toml does not rely on them.
 version: 2
@@ -86,9 +87,7 @@ updates:
       interval: weekly
     open-pull-requests-limit: 3
     groups:
-      github-actions-minor-patch:
+      # Major versions included: an action's parts (such as codeql init and analyze) must move together.
+      github-actions:
         patterns:
           - '*'
-        update-types:
-          - minor
-          - patch
