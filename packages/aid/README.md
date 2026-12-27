@@ -57,6 +57,7 @@ console.log('Agent:', record.proto, record.uri);
 
 - `discover(domain: string, options?)` → `{ record, ttl, queryName }`
   - Node uses DNS; Browser uses DNS-over-HTTPS.
+  - Cloudflare Workers: import from `@agentcommunity/aid/browser`.
   - Canonical query is `_agent.<exact-host>`. Clients do not implicitly walk to parent hosts. Protocol-specific `_agent._<proto>.<exact-host>` probing is legacy, diagnostic, or base-failure-only behavior where explicitly supported and configured.
   - Enterprise controls: `securityMode: 'balanced' | 'strict'` plus low-level policy knobs for DNSSEC, PKA, downgrade handling, and `.well-known`.
 - `parse(txt: string)` → validated AID record

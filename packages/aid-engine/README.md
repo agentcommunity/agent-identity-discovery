@@ -98,6 +98,7 @@ const options: CheckOptions = {
   allowFallback: true, // Enable .well-known fallback
   wellKnownTimeoutMs: 2000, // HTTP timeout for fallback
   showDetails: true, // Include TLS/PKA details
+  inspectTls: true, // Set to false where certificates cannot be read (e.g. Cloudflare Workers)
   probeProtoSubdomain: true, // Query _agent.<domain> first; probe _agent._<proto>.<domain> only for diagnostics/base failure
 };
 
