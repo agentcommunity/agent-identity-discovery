@@ -22,7 +22,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 serde_json = { version = "1" }
 tokio = { version = "1", features = ["time", "rt-multi-thread"] }
 hickory-resolver = { version = "0.26.2", default-features = false, features = ["tokio", "system-config"] }
-base64 = "0.22"
+base64 = "0.23"
 idna = "1"
 
 [features]

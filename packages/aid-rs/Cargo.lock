@@ -15,7 +15,7 @@ dependencies = [
 name = "aid-rs"
 version = "2.1.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "bs58",
  "ed25519-dalek",
  "futures",
