@@ -8,6 +8,11 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    ignore:
+      # ora 9 and later drop Node 18, which the published CLI (packages/aid-doctor) still supports.
+      - dependency-name: ora
+        update-types:
+          - version-update:semver-major
     groups:
       npm-minor-patch:
         patterns:
