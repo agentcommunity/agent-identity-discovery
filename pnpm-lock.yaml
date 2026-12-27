@@ -196,9 +196,12 @@ importers:
       '@agentcommunity/aid-engine':
         specifier: workspace:*
         version: link:../aid-engine
+      '@cfworker/json-schema':
+        specifier: ^4.2.0
+        version: 4.2.0
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.3
-        version: 1.32.3(zod@4.6.7)
+        version: 1.32.3(@cfworker/json-schema@4.2.0)(zod@4.6.7)
       '@radix-ui/react-collapsible':
         specifier: ^1.1.11
         version: 1.2.6(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -665,6 +668,9 @@ packages:
 
   '@braintree/sanitize-url@7.1.2':
     resolution: {integrity: sha512-jigsZK+sMF/cuiB7sERuo9V7N9jx+dhmHHnQyDSVdpZwVutaBu7WvNYqMDLSgFgfB30n452TP3vjDAvFC973mA==}
+
+  '@cfworker/json-schema@4.2.0':
+    resolution: {integrity: sha512-k6JlpjyFdPKZt9C1FjL2DXIh8ntcPIaPOjlhjv/XvqF5usnJAFaHw3yXB8WOTO9OIjaw40S6Uzfhx7E0ILHzsw==}
 
   '@changesets/apply-release-plan@7.1.1':
     resolution: {integrity: sha512-9qPCm/rLx/xoOFXIHGB229+4GOL76S4MC+7tyOuTsR6+1jYlfFDQORdvwR5hDA6y4FL2BPt3qpbcQIS+dW85LA==}
@@ -7208,6 +7214,8 @@ snapshots:
 
   '@braintree/sanitize-url@7.1.2': {}
 
+  '@cfworker/json-schema@4.2.0': {}
+
   '@changesets/apply-release-plan@7.1.1':
     dependencies:
       '@changesets/config': 3.1.4
@@ -8026,7 +8034,7 @@ snapshots:
     dependencies:
       '@chevrotain/types': 11.1.2
 
-  '@modelcontextprotocol/sdk@1.32.3(zod@4.6.7)':
+  '@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.2.0)(zod@4.6.7)':
     dependencies:
       '@hono/node-server': 2.2.0(hono@4.13.28)
       ajv: 8.20.0
@@ -8045,6 +8053,8 @@ snapshots:
       raw-body: 3.0.2
       zod: 4.6.7
       zod-to-json-schema: 3.25.2(zod@4.6.7)
+    optionalDependencies:
+      '@cfworker/json-schema': 4.2.0
     transitivePeerDependencies:
       - supports-color
 

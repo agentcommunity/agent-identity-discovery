@@ -34,6 +34,10 @@ await discover('example.com', { protocol: 'mcp' });
 await discover('example.com', { dohProvider: 'https://dns.google/dns-query' });
 ```
 
+## Cloudflare Workers
+
+Use the same `@agentcommunity/aid/browser` import in a Worker. It resolves over HTTPS with `fetch`, which Workers support, and verifies PKA there too.
+
 ## Parse Only
 
 ```ts

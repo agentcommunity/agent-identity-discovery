@@ -147,7 +147,7 @@ describe('AID v2 PKA handshake', () => {
         ) => {
           expect(url).toBe(vector.request.target_uri);
           expect(init?.method).toBe(vector.request.method);
-          expect(init?.redirect).toBe('error');
+          expect(init?.redirect).toBe('manual');
           expect(init?.headers?.['Accept-Signature']).toBe(vector.request.accept_signature);
           expect(init?.headers?.['Cache-Control']).toBe(vector.request.cache_control);
           expect(init?.headers).not.toHaveProperty('AID-Challenge');

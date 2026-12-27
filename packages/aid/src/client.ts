@@ -113,7 +113,7 @@ async function queryDnssecStatus(queryName: string, timeoutMs: number): Promise<
     url.searchParams.set('type', 'TXT');
     const res = (await fetchImpl(url.toString(), {
       signal: controller.signal as unknown,
-      redirect: 'error',
+      redirect: 'manual', // refused below; Workers do not support 'error'
     })) as ResponseLike;
     if (!res.ok) {
       return null;
@@ -169,7 +169,7 @@ async function fetchWellKnown(
     }
     const res = (await fetchImpl(url, {
       signal: controller.signal as unknown,
-      redirect: 'error',
+      redirect: 'manual', // refused below; Workers do not support 'error'
     })) as ResponseLike;
     const text = await res.text(); // Await text early for snippet
     if (!res.ok) {

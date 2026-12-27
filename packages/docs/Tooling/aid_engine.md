@@ -123,6 +123,7 @@ interface CheckOptions {
   domainBindingPolicy?: 'off' | 'prefer' | 'require';
   previousSecurity?: PreviousSecurityState;
   showDetails?: boolean;
+  inspectTls?: boolean; // default true; false where certificates cannot be read (e.g. Cloudflare Workers)
   probeProtoSubdomain?: boolean;
   probeProtoEvenIfBase?: boolean;
   dumpWellKnownPath?: string | null;
