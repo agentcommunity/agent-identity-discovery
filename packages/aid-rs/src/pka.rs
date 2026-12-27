@@ -310,13 +310,13 @@ fn build_signature_base(input: V1SignatureBaseInput<'_>) -> Result<Vec<u8>, AidE
 
 fn generate_v1_challenge() -> Result<String, AidError> {
     let mut bytes = [0u8; 32];
-    getrandom::getrandom(&mut bytes).map_err(|e| AidError::new("ERR_SECURITY", e.to_string()))?;
+    getrandom::fill(&mut bytes).map_err(|e| AidError::new("ERR_SECURITY", e.to_string()))?;
     Ok(B64URL.encode(bytes))
 }
 
 fn generate_v2_nonce() -> Result<String, AidError> {
     let mut bytes = [0u8; 32];
-    getrandom::getrandom(&mut bytes).map_err(|e| AidError::new("ERR_SECURITY", e.to_string()))?;
+    getrandom::fill(&mut bytes).map_err(|e| AidError::new("ERR_SECURITY", e.to_string()))?;
     Ok(B64URL.encode(bytes))
 }
 
