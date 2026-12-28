@@ -9,18 +9,15 @@ export interface AuthCredentials {
 
 export interface HandshakeRequestBody {
   uri: string;
+  /** The domain whose record named this endpoint. */
+  domain?: string;
   proto?: ProtocolToken;
   auth?: AuthCredentials;
   authHint?: string;
 }
 
 export type AuthType =
-  | 'local_cli'
-  | 'pat'
-  | 'oauth2_device'
-  | 'oauth2_code'
-  | 'compliant'
-  | 'generic';
+  'local_cli' | 'pat' | 'oauth2_device' | 'oauth2_code' | 'compliant' | 'generic';
 
 export type ParseResult =
   | { ok: true; value: HandshakeRequestBody }
@@ -32,6 +29,18 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 const toOptionalString = (value: unknown): string | undefined =>
   typeof value === 'string' ? value : undefined;
 
+/** Returns the ASCII hostname for a bare domain, or undefined for anything else. */
+const toHostname = (value: unknown): string | undefined => {
+  if (typeof value !== 'string' || /[\s/\\?#@:]/.test(value)) {
+    return undefined;
+  }
+  try {
+    return new URL(`https://${value}`).hostname;
+  } catch {
+    return undefined;
+  }
+};
+
 export const parseHandshakeRequestBody = (payload: unknown): ParseResult => {
   if (!isObject(payload)) {
     return { ok: false, error: { success: false, error: 'Missing or invalid body' } };
@@ -40,6 +49,11 @@ export const parseHandshakeRequestBody = (payload: unknown): ParseResult => {
   const uri = toOptionalString(payload.uri);
   if (!uri) {
     return { ok: false, error: { success: false, error: 'Missing or invalid URI' } };
+  }
+
+  const domain = toHostname(payload.domain);
+  if (payload.domain !== undefined && !domain) {
+    return { ok: false, error: { success: false, error: 'Invalid domain' } };
   }
 
   const auth = isObject(payload.auth)
@@ -54,6 +68,7 @@ export const parseHandshakeRequestBody = (payload: unknown): ParseResult => {
     ok: true,
     value: {
       uri,
+      ...(domain ? { domain } : {}),
       proto: toOptionalString(payload.proto) as ProtocolToken | undefined,
       auth,
       authHint: toOptionalString(payload.authHint),

@@ -115,6 +115,7 @@ export async function processDomain(
   const connectionSignalId = addSignal(actions, buildConnectionRunningSignal(discoveryData));
 
   const handshakeRes = await selectedDs.handshake(uri, {
+    domain,
     proto,
     authHint,
   });
@@ -158,6 +159,7 @@ export async function provideAuth(
   const selectedDs = selectDatasource(state.domain, datasource);
 
   const handshakeRes = await selectedDs.handshake(authUri, {
+    domain: state.domain,
     authBearer: token,
     proto: authProto,
     authHint,

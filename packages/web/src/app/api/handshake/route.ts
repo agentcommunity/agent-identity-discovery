@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server';
-import { handleProtocol } from '@/lib/protocols';
+import { handleProtocol, isLocalScheme } from '@/lib/protocols';
 import type { ProtocolToken } from '@/lib/protocols';
 import {
   authTypeFromHint,
   parseHandshakeRequestBody,
-  type AuthCredentials,
+  type HandshakeRequestBody,
 } from '@/lib/api/handshake-validation';
 import { getSecurityInfo } from '@/lib/api/handshake-security';
 import { isPrivateHost } from '@/lib/api/ssrf';
@@ -55,12 +55,18 @@ export async function POST(request: Request) {
     return NextResponse.json(parsed.error, { status: 400 });
   }
 
-  const { uri, proto: protoParam, auth, authHint } = parsed.value;
+  const { uri, domain, proto: protoParam, auth, authHint } = parsed.value;
   const proto: ProtocolToken = protoParam || 'mcp';
+
+  if (domain && isPrivateHost(domain)) {
+    return NextResponse.json({ success: false, error: 'Target host not allowed' }, { status: 400 });
+  }
 
   try {
     const url = new URL(uri);
-    if (isPrivateHost(url.hostname)) {
+    // npx:, docker: and zeroconf: URIs parse too, but name no host and are never fetched.
+    const namesNoHost = !url.hostname && (isLocalScheme(uri) || url.protocol === 'zeroconf:');
+    if (!namesNoHost && isPrivateHost(url.hostname)) {
       return NextResponse.json(
         { success: false, error: 'Target host not allowed' },
         { status: 400 },
@@ -82,7 +88,7 @@ export async function POST(request: Request) {
       );
     }
   } catch {
-    // Non-URL schemes (npx:, docker:, pip:, zeroconf:) are handled by protocol handlers.
+    // The protocol handlers report a URI that cannot be parsed.
   }
 
   let isCompliantAuth = false;
@@ -116,7 +122,9 @@ export async function POST(request: Request) {
 
     let security: Record<string, unknown> | undefined;
     try {
-      const hostname = safeHostFromUri(uri).split(':')[0];
+      // DNSSEC and PKA belong to the domain that published the record. The endpoint
+      // can be on another host, which usually has no AID record of its own.
+      const hostname = domain ?? safeHostFromUri(uri).split(':')[0];
       if (hostname && !isPrivateHost(hostname)) {
         security = await getSecurityInfo(hostname);
       }
@@ -192,7 +200,7 @@ const safeParseBody = async (
 ): Promise<
   | {
       ok: true;
-      value: { uri: string; proto?: ProtocolToken; auth?: AuthCredentials; authHint?: string };
+      value: HandshakeRequestBody;
     }
   | { ok: false; error: { success: false; error: string } }
 > => {
