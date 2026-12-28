@@ -66,11 +66,21 @@ locals {
 
   # Production records that are not showcase examples. Every live `_agent.*` record must be
   # declared here or in the examples, or the workflow stops.
-  # Keep it identical to https://agentcommunity.org/.well-known/agent.
   production_records = {
+    # Keep it identical to https://agentcommunity.org/.well-known/agent.
     apex = {
       name  = local.record_prefix
       value = "v=aid2;u=https://agentcommunity.org/mcp;p=mcp;s=Agent Community;d=https://agentcommunity.org/developers"
+    }
+    # The member agent API. Same value as MEMBER_AGENT_AID_RECORD in the agentcommunity_page repo.
+    members = {
+      name  = "${local.record_prefix}.members"
+      value = "v=aid2;u=https://agentcommunity.org/api/v1/agent/mcp;p=mcp;a=custom;s=Agent Community member API for your agent;d=https://agentcommunity.org/.well-known/agent-skills/skills/agentcommunity-member/SKILL.md"
+    }
+    # The DMV registration agent, run locally with npx.
+    dmv = {
+      name  = "${local.record_prefix}.dmv"
+      value = "v=aid2;u=npx:@agentcommunity/dmv-agent;p=local;a=none;s=DMV: register & verify .agent identities;d=https://dmv.agentcommunity.org/llms.txt"
     }
   }
 
