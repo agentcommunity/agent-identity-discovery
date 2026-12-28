@@ -48,13 +48,14 @@ export class LiveDatasource implements Datasource {
   }
 
   async handshake(uri: string, options: HandshakeOptions = {}): Promise<HandshakeResult> {
-    const { authBearer, proto, authHint } = options;
+    const { domain, authBearer, proto, authHint } = options;
     try {
       const response = await fetch('/api/handshake', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           uri,
+          ...(domain ? { domain } : {}),
           ...(proto ? { proto } : {}),
           ...(authBearer ? { auth: { bearer: authBearer } } : {}),
           ...(authHint ? { authHint } : {}),

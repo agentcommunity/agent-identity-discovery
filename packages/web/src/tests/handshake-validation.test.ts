@@ -29,6 +29,30 @@ describe('handshake validation', () => {
     }
   });
 
+  it.each([
+    ['example.com', 'example.com'],
+    ['Example.COM', 'example.com'],
+    ['münchen.example', 'xn--mnchen-3ya.example'],
+  ])('normalizes the discovered domain %s', (domain, expected) => {
+    const parsed = parseHandshakeRequestBody({ uri: 'https://api.example.net/mcp', domain });
+    expect(parsed.ok && parsed.value.domain).toBe(expected);
+  });
+
+  it.each([
+    'https://example.com',
+    'example.com/path',
+    'example.com:8443',
+    'user@example.com',
+    '',
+    42,
+  ])('rejects %j as a domain', (domain) => {
+    const parsed = parseHandshakeRequestBody({ uri: 'https://api.example.net/mcp', domain });
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) {
+      expect(parsed.error.error).toBe('Invalid domain');
+    }
+  });
+
   it('resolves auth types from context', () => {
     expect(authTypeFromHint('npx:agent', 'pat')).toBe('local_cli');
     expect(authTypeFromHint('https://api.example.com/mcp', 'pat')).toBe('pat');
