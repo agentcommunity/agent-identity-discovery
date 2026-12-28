@@ -1,2 +1,9 @@
 packages:
   - 'packages/*'
+
+# Patched versions of indirect dependencies that their parents still hold back.
+# Remove a line when its parent asks for the patched version itself.
+overrides:
+  '@node-minify/terser>terser': ^5.51.3 # GHSA fix; parent (through OpenNext) pins 5.46.0
+  'mermaid@11>katex': ^0.18.2 # GHSA fix; mermaid 12 uses 0.18 but redraws every diagram
+  'tsup@8>esbuild': ^0.28.2 # GHSA fix; tsup 9 uses 0.28 but needs Node 22.18

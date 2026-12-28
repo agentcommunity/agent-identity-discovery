@@ -2,17 +2,11 @@ import type { DiscoveryResult } from '@/hooks/use-discovery';
 import type { HandshakeResult } from '@/hooks/use-connection';
 
 export type ProtocolToken =
-  | 'mcp'
-  | 'a2a'
-  | 'openapi'
-  | 'grpc'
-  | 'graphql'
-  | 'websocket'
-  | 'local'
-  | 'zeroconf'
-  | 'ucp';
+  'mcp' | 'a2a' | 'openapi' | 'grpc' | 'graphql' | 'websocket' | 'local' | 'zeroconf' | 'ucp';
 
 export interface HandshakeOptions {
+  /** The domain whose record named this endpoint; its DNSSEC and PKA are checked */
+  domain?: string;
   /** Bearer token for authenticated handshake */
   authBearer?: string;
   /** Protocol token from discovery - determines connection behavior */

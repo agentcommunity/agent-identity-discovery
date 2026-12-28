@@ -15,8 +15,10 @@ vi.mock('@/lib/api/handshake-security', () => ({
 
 import { POST } from '@/app/api/handshake/route';
 import { handleProtocol } from '@/lib/protocols';
+import { getSecurityInfo } from '@/lib/api/handshake-security';
 
 const mockedHandleProtocol = vi.mocked(handleProtocol);
+const mockedGetSecurityInfo = vi.mocked(getSecurityInfo);
 
 const post = (body: unknown): Promise<Response> =>
   POST(
@@ -52,6 +54,7 @@ describe('POST /api/handshake', () => {
       'http://[fd00::1]/', // IPv6 ULA
       'http://[::ffff:127.0.0.1]/', // IPv4-mapped loopback
       'https://localhost/',
+      'local://127.0.0.1/', // a local scheme must not hide a real host
     ];
 
     it.each(blocked)('rejects private/link-local/loopback target %s with 400', async (uri) => {
@@ -63,6 +66,51 @@ describe('POST /api/handshake', () => {
       // The protocol handler must never run for a blocked host.
       expect(mockedHandleProtocol).not.toHaveBeenCalled();
     });
+  });
+
+  describe('security lookup', () => {
+    beforeEach(() => {
+      mockedHandleProtocol.mockResolvedValueOnce({ success: true, proto: 'mcp' });
+    });
+
+    it('checks the domain that published the record, not the endpoint host', async () => {
+      const res = await post({
+        uri: 'https://api.example.net/mcp',
+        proto: 'mcp',
+        domain: 'example.com',
+      });
+      expect(res.status).toBe(200);
+      expect(mockedGetSecurityInfo.mock.calls).toEqual([['example.com']]);
+    });
+
+    it('checks the domain when the endpoint is a local command', async () => {
+      await post({ uri: 'npx:example-mcp', proto: 'local', domain: 'example.com' });
+      expect(mockedGetSecurityInfo.mock.calls).toEqual([['example.com']]);
+    });
+
+    it('falls back to the endpoint host when no domain is sent', async () => {
+      await post({ uri: 'https://api.example.net:8443/mcp', proto: 'mcp' });
+      expect(mockedGetSecurityInfo.mock.calls).toEqual([['api.example.net']]);
+    });
+  });
+
+  it.each([
+    ['npx:example-mcp', 'local'],
+    ['docker:example/image', 'local'],
+    ['pip:example-mcp', 'local'],
+    ['zeroconf:_mcp._tcp', 'zeroconf'],
+  ])('passes %s, which names no host, to its handler', async (uri, proto) => {
+    mockedHandleProtocol.mockResolvedValueOnce({ success: true, proto: 'local' });
+    const res = await post({ uri, proto });
+    expect(res.status).toBe(200);
+    expect(mockedHandleProtocol).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a private domain with 400', async () => {
+    const res = await post({ uri: 'https://example.com/mcp', proto: 'mcp', domain: '127.0.0.1' });
+    expect(res.status).toBe(400);
+    expect(mockedHandleProtocol).not.toHaveBeenCalled();
+    expect(mockedGetSecurityInfo).not.toHaveBeenCalled();
   });
 
   it('rejects an invalid JSON body with 400 "Invalid JSON body"', async () => {
