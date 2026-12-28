@@ -1,5 +1,14 @@
 # @agentcommunity/aid-conformance
 
+## 2.1.2
+
+### Patch Changes
+
+- Updated dependencies [4a0bfa0]
+- Updated dependencies [705f2d3]
+- Updated dependencies [0f9d48c]
+  - @agentcommunity/aid@2.1.2
+
 ## 2.1.1
 
 ### Patch Changes

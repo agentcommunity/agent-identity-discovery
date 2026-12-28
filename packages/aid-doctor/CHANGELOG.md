@@ -1,5 +1,16 @@
 # @agentcommunity/aid-doctor
 
+## 2.1.2
+
+### Patch Changes
+
+- 705f2d3: Document canonical AID package links, production discovery examples, and the security contact for packed READMEs.
+- Updated dependencies [4a0bfa0]
+- Updated dependencies [705f2d3]
+- Updated dependencies [0f9d48c]
+  - @agentcommunity/aid@2.1.2
+  - @agentcommunity/aid-engine@2.1.2
+
 ## 2.1.1
 
 ### Patch Changes
