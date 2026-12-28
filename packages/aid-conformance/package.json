@@ -1,6 +1,6 @@
 {
   "name": "@agentcommunity/aid-conformance",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "description": "Conformance fixtures and runner for Agent Identity & Discovery (AID)",
   "keywords": [
     "agent",

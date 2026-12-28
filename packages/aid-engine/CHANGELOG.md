@@ -1,5 +1,15 @@
 # @agentcommunity/aid-engine
 
+## 2.1.2
+
+### Patch Changes
+
+- 4a0bfa0: Refuse redirects in the SDK itself instead of with `redirect: 'error'`, which Cloudflare Workers reject. The `.well-known` fallback and PKA verification now run on Workers through `@agentcommunity/aid/browser`, and the Node entry's DNSSEC lookup no longer fails silently when bundled for them. `runCheck` accepts `inspectTls: false` for runtimes that cannot read a peer certificate.
+- Updated dependencies [4a0bfa0]
+- Updated dependencies [705f2d3]
+- Updated dependencies [0f9d48c]
+  - @agentcommunity/aid@2.1.2
+
 ## 2.1.1
 
 ### Patch Changes
