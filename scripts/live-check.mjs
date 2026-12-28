@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const repoRoot = resolve(import.meta.dirname, '..');
 const apexDomain = 'agentcommunity.org';
 const apexUri = `https://${apexDomain}/mcp`;
-const dnsDomains = ['ucp', 'graphql', 'simple'].map((name) => `${name}.${apexDomain}`);
+const dnsDomains = ['members', 'dmv', 'ucp', 'graphql', 'simple'].map((name) => `${name}.${apexDomain}`);
 const doctorDomains = ['ucp', 'graphql'].map((name) => `${name}.${apexDomain}`);
 const probeTimeoutMs = 15_000;
 const reportTitle = 'Live checks are failing';
