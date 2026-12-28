@@ -41,7 +41,7 @@ This sounds wasteful but is actually the cleanest option for a small showcase zo
 
 The previous strategy (`allow_overwrite = true` on the cloudflare_record resource) silently produced duplicate TXT records whenever a record's content changed, which then tripped the spec §2.3 "more than one valid AID record" ambiguity rule. See [#135](https://github.com/agentcommunity/agent-identity-discovery/pull/135) for the full root cause and the fix.
 
-**The apex record is managed here too.** `_agent.agentcommunity.org`, which `agentcommunity.org` itself publishes, is declared in `main.tf` (the `production_records` local) with the same content that `https://agentcommunity.org/.well-known/agent` serves. If you change one, change the other.
+**The apex record is managed here too.** `_agent.agentcommunity.org`, which `agentcommunity.org` itself publishes, is declared in `main.tf` (the `production_records` local) with the same content that `https://agentcommunity.org/.well-known/agent` serves. If you change one, change the other. The same goes for the other `production_records`: `_agent.members` (the member agent API, `MEMBER_AGENT_AID_RECORD` in the `agentcommunity_page` repository) and `_agent.dmv`.
 
 **Operational caveats:**
 
