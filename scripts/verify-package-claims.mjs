@@ -243,9 +243,11 @@ async function verifyArtifacts() {
   run('pnpm', ['-C', join(temporaryPackages, 'aid-engine'), 'build']);
   run('pnpm', ['-C', join(temporaryPackages, 'aid-doctor'), 'build']);
   run('pnpm', ['-C', join(temporaryPackages, 'aid'), 'pack', '--pack-destination', npmOutput]);
+  run('pnpm', ['-C', join(temporaryPackages, 'aid-engine'), 'pack', '--pack-destination', npmOutput]);
   run('pnpm', ['-C', join(temporaryPackages, 'aid-doctor'), 'pack', '--pack-destination', npmOutput]);
 
   const aidArchive = findArchive(npmOutput, `agentcommunity-aid-${npmVersion}.tgz`);
+  const engineArchive = findArchive(npmOutput, `agentcommunity-aid-engine-${npmVersion}.tgz`);
   const doctorArchive = findArchive(npmOutput, `agentcommunity-aid-doctor-${npmVersion}.tgz`);
   const npmArtifacts = [
     [aidArchive, '@agentcommunity/aid', 'packages/aid/LICENSE'],
@@ -273,7 +275,9 @@ async function verifyArtifacts() {
     '--eval',
     `import { discover } from '@agentcommunity/aid'; const result = await discover('${loopbackDomain}', { timeout: 800 }); if (result.record?.uri !== '${expectedLoopbackUri}') throw new Error('AID discovery returned ' + result.record?.uri);`,
   ], { cwd: aidInstall });
-  run('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--prefix', doctorInstall, doctorArchive]);
+  // All three archives together, so the CLI runs on these builds and not on published ones.
+  // A release's own version is not on npm yet when this runs.
+  run('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--prefix', doctorInstall, aidArchive, engineArchive, doctorArchive]);
   run('env', [allowLoopback, 'node', 'node_modules/@agentcommunity/aid-doctor/dist/cli.js', 'check', loopbackDomain, '--timeout', '800'], { cwd: doctorInstall });
 
   run('python3', ['-m', 'venv', pythonBuildEnvironment]);
