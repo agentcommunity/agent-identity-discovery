@@ -30,6 +30,9 @@ const loopbackServerSource = [
   "server.listen(0, '127.0.0.1', () => console.log(server.address().port));",
 ].join('\n');
 const npmPackages = ['aid', 'aid-engine', 'aid-doctor'];
+// The npm packages share one version, set by `changeset version`. Python is versioned on its own.
+const npmVersion = readJson('packages/aid/package.json').version;
+const pythonVersion = /^version = "([^"]+)"$/m.exec(read('packages/aid-py/pyproject.toml'))?.[1];
 
 let cleaned = false;
 function fail(message) {
@@ -104,7 +107,7 @@ function assertPackagedLicense(contents, label, expectedLicense) {
 
 function assertNpmMetadata(manifest, label, packageName) {
   expect(manifest.name === packageName, `${label} name must be ${packageName}`);
-  expect(manifest.version === '2.1.1', `${label} version must be 2.1.1`);
+  expect(manifest.version === npmVersion, `${label} version must be ${npmVersion}`);
   expect(manifest.repository?.url === repository, `${label} repository must be canonical`);
   expect(manifest.homepage === homepage, `${label} homepage must be canonical`);
   expect(manifest.bugs?.url === `${repository}/issues`, `${label} bugs URL must be canonical`);
@@ -120,7 +123,7 @@ function assertPythonMetadata(metadata, label) {
   const metadataLines = new Set(metadata.split(/\r?\n/));
   for (const expectedLine of [
     'Name: aid-discovery',
-    'Version: 2.1.1',
+    `Version: ${pythonVersion}`,
     `Project-URL: Homepage, ${homepage}`,
     `Project-URL: Repository, ${repository}`,
     `Project-URL: Documentation, ${docs}`,
@@ -218,7 +221,7 @@ function verifySourceClaims() {
 
   const pythonProject = read('packages/aid-py/pyproject.toml');
   expect(pythonProject.includes('name = "aid-discovery"'), 'Python project name must be aid-discovery');
-  expect(pythonProject.includes('version = "2.1.1"'), 'Python version must be 2.1.1');
+  expect(pythonVersion, 'Python project must have a version');
   expect(pythonProject.includes('requires-python = ">=3.8"'), 'Python must keep >=3.8 support');
   expect(pythonProject.includes('license = { file = "LICENSE" }'), 'Python must use the package-local LICENSE metadata');
   expect(containsExactUrl(pythonProject, docs), 'Python documentation URL must be canonical');
@@ -242,8 +245,8 @@ async function verifyArtifacts() {
   run('pnpm', ['-C', join(temporaryPackages, 'aid'), 'pack', '--pack-destination', npmOutput]);
   run('pnpm', ['-C', join(temporaryPackages, 'aid-doctor'), 'pack', '--pack-destination', npmOutput]);
 
-  const aidArchive = findArchive(npmOutput, 'agentcommunity-aid-2.1.1.tgz');
-  const doctorArchive = findArchive(npmOutput, 'agentcommunity-aid-doctor-2.1.1.tgz');
+  const aidArchive = findArchive(npmOutput, `agentcommunity-aid-${npmVersion}.tgz`);
+  const doctorArchive = findArchive(npmOutput, `agentcommunity-aid-doctor-${npmVersion}.tgz`);
   const npmArtifacts = [
     [aidArchive, '@agentcommunity/aid', 'packages/aid/LICENSE'],
     [doctorArchive, '@agentcommunity/aid-doctor', 'packages/aid-doctor/LICENSE'],
@@ -283,7 +286,7 @@ async function verifyArtifacts() {
   const pythonLicense = read('packages/aid-py/LICENSE');
   assertPackagedReadme(readPythonArchiveEntry(sdist, '/README.md'), 'aid-discovery sdist', 'aid-discovery');
   assertPackagedLicense(readPythonArchiveEntry(sdist, '/LICENSE'), 'aid-discovery sdist', pythonLicense);
-  assertPythonMetadata(readPythonArchiveEntry(sdist, 'aid_discovery-2.1.1/PKG-INFO'), 'aid-discovery sdist');
+  assertPythonMetadata(readPythonArchiveEntry(sdist, `aid_discovery-${pythonVersion}/PKG-INFO`), 'aid-discovery sdist');
 
   assertPackagedReadme(readPythonArchiveEntry(wheel, '/README.md'), 'aid-discovery wheel', 'aid-discovery');
   assertPackagedLicense(readPythonWheelLicense(wheel), 'aid-discovery wheel', pythonLicense);
